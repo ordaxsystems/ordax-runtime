@@ -296,16 +296,15 @@ function Assert-NoActiveSupervisedManagers {
                     $actualPath = [IO.Path]::GetFullPath([string]$handle.Path)
                     $startedUnix = ([DateTimeOffset]$handle.StartTime.ToUniversalTime()).ToUnixTimeSeconds()
                 } catch {
-                    # A legacy receipt may refer to a recycled PID now owned
-                    # by a protected Windows service whose Path/StartTime is
-                    # inaccessible to this Owner session. The kernel-observed
-                    # process NAME is still available: our legacy managers
-                    # always executed python.exe or pythonw.exe. Never use this
-                    # branch for generation-attested workers or an unknown or
-                    # Python process; check that its original child is gone.
+                    # A receipt may refer to a recycled PID now owned by a
+                    # protected Windows service whose Path/StartTime is
+                    # inaccessible to this Owner session. Every Runtime
+                    # manager (legacy or generation-attested) is python.exe or
+                    # pythonw.exe. A different kernel-observed process name
+                    # proves the manager PID was recycled; still verify that
+                    # its original child is gone before discarding the receipt.
                     $actualName = [string]$handle.ProcessName
-                    if (!$record.worker_generation -and
-                        $actualName -and
+                    if ($actualName -and
                         $actualName -notin @('python', 'pythonw')) {
                         Assert-NoLiveOrphanSupervisedChild -Record $record
                         continue
