@@ -25,6 +25,40 @@ nao muda a autoridade de grants na Platform, nem reinicia o Runtime
 instalado. Os comandos opcionais do Studio devem ser migrados com seus
 consumidores antes da retirada do restante do pacote Studio.
 
+## Compatibilidade opcional no pacote Python
+
+A identidade e o transporte do Windows independente são
+**OrdaX MCP**: o servidor MCP remoto é
+`ordax_dev_agent.product_mcp_server:main`, e o agente local é
+`ordax_dev_agent.main`. O manifesto do candidato define
+`studio_required=false`; não há UI Electron, apresentação do Studio,
+checkout de `ordax-apps` nem dependência de uma janela Studio para
+onboarding, supervisão ou transporte. No Windows físico em 29/11/2026,
+a importação dos dois entrypoints não carregou nenhum módulo
+`ordax_studio`.
+
+Há, porém, uma **compatibilidade de empacotamento ainda compartilhada**:
+o `pyproject.toml` do repositório também publica o pacote opcional
+`ordax_studio` e os comandos locais `ordax-studio-mcp`,
+`ordax-project-mcp`, `ordax-studio` e `ordax-dev`, porque o mesmo
+repositório ainda constrói o consumidor Studio. Esses módulos estão
+fisicamente presentes no Python privado atual, mas não são o entrypoint
+Product MCP nem foram carregados pelo processo Runtime testado. Não
+configurar clientes remotos com o MCP local antigo do Studio; usar
+somente a identidade remota `ordax-mcp` e o endpoint Product definido
+pela Platform.
+
+O registro estático de App Intelligence que o builder Studio materializa
+em `ordax_studio/app_intelligence_registry.json` não é incluído no
+candidato MCP independente. Nesse destino,
+`load_app_intelligence_registry()` retorna `available=false` e lista
+vazia; isso desativa apenas a descoberta semântica opcional de apps e
+não impede o Runtime, o transporte Product, a identidade do Device nem
+as ações autorizadas. Não importar nem instalar Studio para preencher
+esse catálogo. Uma futura separação física dos módulos/entrypoints
+opcionais deve ser feita como perfil de distribuição próprio, preservando
+os consumidores Studio existentes; não remover o pacote inteiro nem
+alterar os aliases locais sem migrar esses consumidores.
 ## Perfil de host do OrdaX Desktop (fonte, sem ativacao)
 
 O Desktop Windows do OrdaX OS e um host do **mesmo produto OrdaX**,
@@ -199,48 +233,144 @@ caminho poderia matar o próprio instalador quando o agente encerrasse.
 Não retirar a marca, forçar `SendInput`, usar outro agente nem executar
 um segundo setup paralelo para contornar a recusa.
 
-O handoff existente, `scripts/windows/ordax-mcp-lifecycle.ps1` com
-`-Operation Upgrade`, exige `-InstallerPath`, `-InstallerSha256` e
-`-ExpectedCommit`. O operador/fluxo que o chama deve validar antes a
-**origem autorizada do artefato**: a igualdade do hash enviado pelo
-chamador, sozinha, não autentica um executável de terceiro. O script
-restringe o nome/formato e tamanho do pacote, os metadados exatos
-`ORDAX`/`OrdaX MCP` (removendo apenas padding de VERSIONINFO),
-compara SHA-256 antes e depois do staging e cria um journal na raiz
-`%LOCALAPPDATA%\\OrdaX\\updates\\mcp\\<transactionId>`.
+**Atualização DEV do Runtime instalado** usa o pacote portátil
+`OrdaX-MCP-Dev-<commit>.zip` produzido pelo workflow canônico
+`.github/workflows/windows-mcp-candidate.yml`; não usa o instalador Inno
+como segundo executor nem instala um agente paralelo. O comando do
+lifecycle existente é `-Operation Upgrade` e os parâmetros obrigatórios
+são `-PackagePath`, `-PackageSha256` e `-ExpectedCommit`:
 
-O executor copiado para a transação passa para a **tarefa temporária**
-`OrdaX MCP Verified Upgrade`, fora do Job Object do Runtime. A tarefa
-revalida o journal e o SHA, executa o setup pelo PID exato (espera limitada,
-sem aguardar o Runtime permanente lançado pelo Inno), verifica o
-`runtime_source_commit` instalado e consulta a prontidão local antes
-de registrar `committed`. A escrita do journal usa substituição atômica
-compatível com Windows PowerShell 5.1 e caminho explícito de backup.
-As fases observáveis são `staged`, `applying`, `committed` ou
-`recovery-required` em caso de falha; **não** interpretar
-`recovery-required` como rollback concluído. Uma transação concluída
-não pode ser repetida. A tarefa temporária só deve ser removida após
-confirmar o estado terminal; a tarefa permanente `OrdaX MCP` permanece.
+```powershell
+& .\ordax-mcp-lifecycle.ps1 -Operation Upgrade `
+  -PackagePath 'C:\candidatos\OrdaX-MCP-Dev-<commit>.zip' `
+  -PackageSha256 '<sha256-do-zip>' `
+  -ExpectedCommit '<commit-git-de-40-hex>'
+```
 
-A verificação de retomada agora consulta `http://127.0.0.1:8765/readiness`,
-em vez do `/status` completo, que poderia bloquear ao inspecionar
-aplicativos/adapters opcionais mesmo com o Runtime saudável. O endpoint
-leve retorna `local_dispatch_ready` e o motivo da prontidão local sem
-credenciais ou grants. A mesma implementação em Python é usada pelo OrdaX
-Native; o Supervisor OS permanece responsável pelo ciclo de vida.
-Ver [contrato canônico de Device](PRODUCT-DEVICE-PRESENCE-CLIENT.md).
+O nome do ZIP deve ser exatamente
+`OrdaX-MCP-Dev-<ExpectedCommit>.zip`. Antes de chamar o lifecycle,
+o operador deve verificar a **proveniência autorizada** do artefato:
+repositório `ordaxsystems/ordax-runtime`, workflow exato
+`.github/workflows/windows-mcp-candidate.yml` e digest de source igual
+ao commit solicitado. A igualdade do SHA-256 fornecido pelo chamador,
+sozinha, não autentica um arquivo de terceiro. O lifecycle confere
+novamente o SHA do arquivo, o nome/formato/tamanho, o manifesto e o
+commit interno do pacote.
 
-A instalação deve preservar a identidade/dispositivo/grants e retornar
-a `ready/connected` **sem intervenção humana**. O fluxo e os bloqueios
-são de **candidato de validação privado**, não equivalem a assinatura
-Authenticode nem permitem publicação pública. O gateway/contrato
-`computer_type` da Platform e qualquer `central_session_pending`
-exigem homologação própria.
+Quando o lifecycle instalado já corresponde ao source esperado, a
+operação pode ser iniciada por ele. Se estiver desatualizado, o fluxo
+deve iniciar `ordax-mcp-lifecycle.ps1` **do mesmo ZIP portátil já
+verificado**, extraído em área de staging controlada. Esse bootstrap
+externo só é aceito após `Assert-VerifiedUpgradeBootstrap` comparar
+os controladores do bootstrap com os bytes do pacote; não copiar scripts
+manualmente, não editar o controlador instalado e não trocar o helper
+por uma versão avulsa. O pacote validado é a fonte do Runtime e dos
+controladores usados nessa transação.
 
-Esse ciclo é específico do Windows independente; não altera os
-supervisores Native de `ordax-os` nem cria contrato de coexistência
-com o Studio legado.
+O `Upgrade` executa preflight de processos supervisionados antes do
+staging e novamente antes da ativação. Identidades não comprovadas,
+filhos ainda vivos, recibos ilegíveis ou processos não conciliados
+bloqueiam a troca. Workers cuja identidade e continuidade sejam
+comprovadas podem ser preservados com recibos; nenhum PID é encerrado
+apenas por coincidência numérica. O fluxo não usa `taskkill`, não
+remove recibos para liberar atualização e não dispensa o preflight.
 
+Após o preflight, o lifecycle valida o ZIP completo, prepara a árvore
+privada e calcula seu digest. A tarefa temporária
+`OrdaX MCP Verified Upgrade`, fora do Job Object do Runtime, recebe
+o `apply.ps1` da transação e exige journal
+`ordax.mcp-dev-upgrade/4` na fase `staged`. Antes de modificar a
+instalação, a tarefa revalida journal, SHA, manifesto, commit e digest
+de todos os arquivos preparados. A ativação desabilita somente a tarefa
+canônica cuja identidade foi validada e troca atomicamente, no mesmo
+volume, a instalação única por meio do diretório anterior
+`<installRoot>.previous-dev`.
+
+A tarefa relança o mesmo produto `OrdaX MCP` e só registra
+`committed` depois de confirmar, em conjunto: manifesto com o
+`runtime_source_commit` esperado, um único `ORDAX Runtime.exe`
+canônico, `local_dispatch_ready=true`,
+`transport_state=connected` e
+`product_dispatch_ready=true` em
+`http://127.0.0.1:8765/readiness`. A prontidão local não substitui
+OAuth, consentimento, grants ou atestação da sessão Product; esses
+permanecem gates próprios da Platform e devem ser validados pela sessão
+e por uma ação/recibo autorizado.
+
+Falhas antes do commit devem restaurar a instalação anterior quando
+isso for seguro; qualquer recuperação inconclusiva fica registrada como
+`recovery-required`, que **não** significa rollback concluído.
+Uma transação `committed` não pode ser repetida. Se a resposta do
+executor for incerta, consultar o recibo original, journal, tarefa,
+manifesto, processos e readiness antes de qualquer nova operação.
+Nunca reenviar cegamente Upgrade nem criar outro supervisor.
+
+A verificação de retomada usa o endpoint leve `/readiness`, não o
+`/status` completo, que pode bloquear ao inspecionar aplicativos ou
+adapters opcionais. A identidade, credenciais e grants persistentes
+permanecem fora do pacote de instalação; atualização do Runtime não
+autoriza copiar credenciais entre Devices, alterar grants ou migrar/
+apagar `OrdaX/Studio/state.db`. O ciclo Windows independente não
+altera os supervisores Native de `ordax-os` nem cria contrato de
+coexistência com o Studio legado.
+
+O artefato DEV validado por esse fluxo não é, por si só, um release
+público assinado: proveniência CI/Sigstore não equivale a assinatura
+Authenticode/Publisher. Publicação pública continua bloqueada até
+assinatura e gates de distribuição/onboarding próprios.
+
+## Prova física do Windows MCP independente — 2026-11-29
+
+A main do ordax-runtime foi validada no commit
+**a8a44aeaf48ed81c6f22ed6f6b72bcdaa202c34e**. O workflow Windows
+[46321129250](https://github.com/ordaxsystems/ordax-runtime/actions/runs/46321129250)
+passou nos gates de contrato, instalador e atestação de proveniência.
+Os artefatos foram verificados contra o repositório e o workflow exatos:
+- ZIP portátil OrdaX-MCP-Dev-a8a44aeaf48ed81c6f22ed6f6b72bcdaa202c34e.zip,
+  SHA-256 **8060f4aa7a93b6e048ce8653ce2e5c8f4c9c4965e8b4dc7b78ed52b04680bab3**;
+- Setup candidato OrdaX-MCP-Setup-0.4.8-x64.exe,
+  SHA-256 **fb9440034cfba57c8fd70fbcea9fc9b5a87422f0ad907da7840d28955b7b550d**.
+
+No Windows físico DESKTOP-4UFL03B, a instalação existente em
+%LOCALAPPDATA%\Programs\OrdaX MCP foi atualizada pelo ZIP portátil
+atestado, não pelo Connect novo nem por um segundo instalador/agente.
+A transação **b7a5bd4883df4aae859268de2c18033a** terminou com journal
+ordax.mcp-dev-upgrade/4, fase committed, e
+runtime_source_commit=a8a44aeaf48ed81c6f22ed6f6b72bcdaa202c34e.
+O manifesto permaneceu product=OrdaX MCP, version=0.4.8,
+studio_required=false e signed_public_release=false. Os três
+controladores instalados foram comparados byte a byte com os do ZIP
+verificado.
+
+A reconciliação física confirmou a tarefa permanente OrdaX MCP,
+um único processo ORDAX Runtime.exe, nenhum processo ou instalação
+OrdaX Connect, e prontidão local com
+local_dispatch_ready=true, transport_state=connected e
+product_dispatch_ready=true. A sessão Product ativa ficou vinculada
+ao Device Windows, com device_binding.state=bound,
+attested=true e dispatch_target_resolved=true; uma ação real
+computer.terminal_exec posterior ao upgrade também terminou com
+recibo succeeded.
+
+O registro antigo OrdaX Desktop continua sendo outro Device
+(51ad4baf-7805-499e-9c48-b89f52af1953), offline nesta verificação.
+Ele não é o host da instalação MCP Windows e não compartilha sua
+identidade. Não copiar credenciais, grants ou tokens entre esses
+Devices. A conexão atualmente atestada é a do Windows independente.
+
+A regressão
+WindowsMcpDistributionTests.test_product_mcp_and_local_runtime_do_not_import_optional_studio_modules
+passou no Windows após esta atualização. Isso prova a fronteira de
+importação dos entrypoints; não prova a remoção física de todo o pacote
+opcional de compatibilidade Studio descrito acima. O catálogo
+App Intelligence opcional permaneceu indisponível (available=false,
+zero apps) na distribuição MCP independente, sem bloquear Runtime,
+transporte ou ações autorizadas.
+
+**Limite da evidência:** este é um candidato DEV com proveniência CI
+verificada, não um release público assinado. A atestação GitHub/Sigstore
+não é assinatura Authenticode/Publisher. Não foi feita homologação
+completa de cada ferramenta gráfica nem publicação pública.
 ## Prova física de supervisão e atualização — 2026-11-04
 
 A investigação e os recibos estão na

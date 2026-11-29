@@ -59,6 +59,28 @@ class WindowsMcpDistributionTests(unittest.TestCase):
         self.assertNotIn("presentation\\ORDAX Studio.exe", installer)
         self.assertNotIn("ORDAX Studio.exe\"; Flags: nowait", installer)
 
+    def test_product_mcp_and_local_runtime_do_not_import_optional_studio_modules(self):
+        # The repository also ships optional Studio consumers. The independent
+        # Product MCP transport and local device agent must not import them.
+        script = (
+            "import sys\n"
+            f"sys.path.insert(0, {str(ROOT)!r})\n"
+            "import ordax_dev_agent.product_mcp_server as product_mcp\n"
+            "import ordax_dev_agent.main\n"
+            "loaded = [name for name in sys.modules if "
+            "name == 'ordax_studio' or name.startswith('ordax_studio.')]\n"
+            "assert product_mcp.mcp.name == 'ordax-mcp', product_mcp.mcp.name\n"
+            "assert not loaded, loaded\n"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_clean_windows_install_has_manual_reactivation_shortcuts_without_second_agent(self):
         installer = INNO.read_text(encoding="utf-8")
         launcher = (ROOT / "packaging/windows/ordax_launcher.c").read_text(encoding="utf-8")
