@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import inspect
 import os
 import unittest
@@ -66,11 +67,19 @@ class ProductMcpServerTests(unittest.TestCase):
         self.client.stop()
         self.env.stop()
 
-    def test_handlers_delegate_to_the_only_product_mcp_server(self):
+    def test_handlers_are_transport_neutral_and_do_not_own_an_entrypoint(self):
         self.assertFalse(hasattr(handlers, "mcp"))
-        with patch.object(server, "main") as canonical_main:
-            handlers.main()
-        canonical_main.assert_called_once_with()
+        self.assertFalse(hasattr(handlers, "main"))
+
+    def test_product_tools_register_once_and_explicit_wrappers_remain_canonical(self):
+        tools = asyncio.run(server.mcp.list_tools())
+        names = [tool.name for tool in tools]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertEqual(names.count("usb_list"), 1)
+        self.assertEqual(names.count("usb_inspect"), 1)
+        for name in server._EXPLICIT_TOOL_NAMES:
+            with self.subTest(tool=name):
+                self.assertEqual(getattr(server, name).__module__, server.__name__)
 
     def test_product_http_transport_is_closed_on_process_shutdown(self):
         transport = handlers._product_http_transport()
@@ -196,7 +205,7 @@ class ProductMcpServerTests(unittest.TestCase):
             },
         )
 
-    def test_browser_and_desktop_tools_route_with_project_scope(self):
+    def test_browser_keeps_project_scope_and_desktop_uses_device_scope(self):
         shot = server.browser_screenshot(
             "dev-1",
             "demo",
@@ -207,7 +216,7 @@ class ProductMcpServerTests(unittest.TestCase):
         )
         self.assertEqual(shot["status"], "succeeded")
         clicked = server.computer_click(
-            "dev-1", "demo", 100, 200, "left", 1, "space-1"
+            "dev-1", 100, 200, "left", 1, "space-1"
         )
         self.assertEqual(clicked["status"], "succeeded")
 
@@ -217,7 +226,8 @@ class ProductMcpServerTests(unittest.TestCase):
         self.assertEqual(browser[2]["arguments"]["width"], 1280)
         self.assertEqual(browser[2]["arguments"]["height"], 720)
         desktop = next(call for call in calls if call[2]["action"] == "computer.click")
-        self.assertEqual(desktop[2]["project"], "demo")
+        self.assertIsNone(desktop[2]["project"])
+        self.assertEqual(desktop[2]["space_id"], "space-1")
         self.assertEqual(desktop[2]["arguments"]["x"], 100)
         self.assertEqual(desktop[2]["arguments"]["y"], 200)
 

@@ -1191,14 +1191,3 @@ def blender_save(device_id: str, project: str, target_path: str | None = None, t
     if target_path is not None:
         arguments["target_path"] = target_path
     return _invoke(device_id=device_id, action="blender.live_save", project=project, space_id=space_id, arguments=arguments)
-
-
-def main() -> None:
-    """Compatibility entrypoint delegated to the canonical Product MCP server."""
-    from .product_mcp_server import main as product_mcp_main
-
-    product_mcp_main()
-
-
-if __name__ == "__main__":
-    main()
