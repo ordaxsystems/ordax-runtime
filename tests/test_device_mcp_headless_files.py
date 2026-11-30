@@ -28,8 +28,11 @@ class DeviceMcpEntrypointTests(unittest.TestCase):
     def test_entrypoints_never_import_or_launch_studio(self) -> None:
         metadata = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
         scripts = metadata["project"]["scripts"]
-        for name in ("ordax-device-mcp", "ordax-connector-mcp"):
-            self.assertEqual("ordax_device_agent.mcp_server:main", scripts[name])
+        self.assertEqual(
+            "ordax_device_agent.mcp_server:main",
+            scripts["ordax-device-mcp"],
+        )
+        self.assertNotIn("ordax-connector-mcp", scripts)
         source = (ROOT / "ordax_device_agent" / "mcp_server.py").read_text(encoding="utf-8")
         self.assertNotIn("ordax_studio", source)
         self.assertIn("from ordax_dev_agent.mcp_server import main, mcp, registry", source)

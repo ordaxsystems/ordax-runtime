@@ -7,6 +7,7 @@ from pathlib import Path
 REMOVED_ENTRY_POINTS = frozenset({
     "ordax-studio-mcp",
     "ordax-project-mcp",
+    "ordax-connector-mcp",
     "ordax-studio",
     "ordax-dev",
 })
@@ -89,7 +90,7 @@ def main() -> int:
             if candidate.exists()
         ]
         if leaked:
-            raise SystemExit(f"MCP package retains Studio executable wrappers: {sorted(leaked)}")
+            raise SystemExit(f"MCP package retains excluded executable wrappers: {sorted(leaked)}")
     for metadata_file in metadata_files:
         parser = configparser.ConfigParser(interpolation=None)
         parser.optionxform = str
@@ -97,8 +98,8 @@ def main() -> int:
         if parser.has_section("console_scripts"):
             leaked = REMOVED_ENTRY_POINTS.intersection(dict(parser.items("console_scripts")))
             if leaked:
-                raise SystemExit(f"MCP package retains Studio entry points: {sorted(leaked)}")
-    print("ORDAX_MCP_STUDIO_PACKAGE_EXCLUDED=PASS")
+                raise SystemExit(f"MCP package retains excluded entry points: {sorted(leaked)}")
+    print("ORDAX_MCP_STANDALONE_PROFILE=PASS")
     return 0
 
 

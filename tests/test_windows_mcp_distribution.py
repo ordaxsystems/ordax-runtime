@@ -82,6 +82,7 @@ class WindowsMcpDistributionTests(unittest.TestCase):
             bin_dir.mkdir()
             (bin_dir / "ordax-studio-mcp.exe").write_bytes(b"studio-mcp")
             (bin_dir / "ordax-studio.exe").write_bytes(b"studio")
+            (bin_dir / "ordax-connector-mcp.exe").write_bytes(b"legacy-connector-mcp")
             (bin_dir / "ordax-mcp.exe").write_bytes(b"product-mcp")
             metadata = site / "ordax_runtime-0.4.8.dist-info"
             metadata.mkdir()
@@ -90,6 +91,7 @@ class WindowsMcpDistributionTests(unittest.TestCase):
                 "ordax-mcp = ordax_dev_agent.product_mcp_server:main\n"
                 "ordax-studio-mcp = ordax_studio.mcp_server:main\n"
                 "ordax-project-mcp = ordax_studio.mcp_server:main\n"
+                "ordax-connector-mcp = ordax_device_agent.mcp_server:main\n"
                 "ordax-studio = ordax_studio.cli:main\n"
                 "ordax-dev = ordax_studio.product_web_desktop:main\n",
                 encoding="utf-8",
@@ -106,6 +108,7 @@ class WindowsMcpDistributionTests(unittest.TestCase):
             self.assertTrue((bridge / "process.py").is_file())
             self.assertFalse((bin_dir / "ordax-studio-mcp.exe").exists())
             self.assertFalse((bin_dir / "ordax-studio.exe").exists())
+            self.assertFalse((bin_dir / "ordax-connector-mcp.exe").exists())
             self.assertTrue((bin_dir / "ordax-mcp.exe").exists())
             parser = configparser.ConfigParser(interpolation=None)
             parser.read(metadata / "entry_points.txt", encoding="utf-8")
