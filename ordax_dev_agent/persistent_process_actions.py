@@ -133,6 +133,60 @@ class PersistentProcessActions:
     _pid_created_at_unix = staticmethod(windows_pid_created_at_unix)
 
     @staticmethod
+    def _commandlines_for_pids(pids: set[int]) -> dict[int, str] | None:
+        """Read Windows process command lines in one bounded CIM query.
+
+        A process listing can contain legacy receipts without a recorded
+        manager birth time. Querying once per PID made the read scale with
+        the number of stale receipts. A single WMI filter preserves the same
+        command-line ownership evidence without spawning N shells.
+        """
+        normalized = sorted({pid for pid in pids if type(pid) is int and pid > 0})
+        if not normalized:
+            return {}
+        if os.name != "nt":
+            return None
+        process_filter = " OR ".join(f"ProcessId = {pid}" for pid in normalized)
+        script = (
+            "$ErrorActionPreference='Stop';"
+            f"$filter='{process_filter}';"
+            "$rows=@(Get-CimInstance -ClassName Win32_Process -Filter $filter | "
+            "Select-Object -Property ProcessId,CommandLine);"
+            "ConvertTo-Json -InputObject $rows -Compress"
+        )
+        try:
+            result = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-Command", script],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                shell=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        if result.returncode != 0:
+            return None
+        try:
+            rows = json.loads(result.stdout or "[]")
+        except (TypeError, json.JSONDecodeError):
+            return None
+        if isinstance(rows, dict):
+            rows = [rows]
+        if not isinstance(rows, list):
+            return None
+        commandlines: dict[int, str] = {}
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            try:
+                pid = int(row.get("ProcessId") or 0)
+            except (TypeError, ValueError):
+                continue
+            if pid > 0:
+                commandlines[pid] = str(row.get("CommandLine") or "")
+        return commandlines
+
+    @staticmethod
     def _commandline(pid: int) -> str:
         if pid <= 0:
             return ""
@@ -221,7 +275,9 @@ class PersistentProcessActions:
 
         raise ValueError(f"persistent process state is invalid: {process_id}") from last_error
 
-    def _owned(self, state: dict[str, Any]) -> bool:
+    def _owned(
+        self, state: dict[str, Any], *, commandlines_by_pid: dict[int, str] | None = None,
+    ) -> bool:
         pid = int(state.get("manager_pid") or 0)
         token = str(state.get("token") or "")
         process_id = str(state.get("process_id") or "")
@@ -285,13 +341,19 @@ class PersistentProcessActions:
             # startup window or an unrelated launcher handle, proves this
             # local handshake. Historical receipts use the command-line proof.
             return True
-        commandline = self._commandline(pid)
+        commandline = (
+            self._commandline(pid)
+            if commandlines_by_pid is None
+            else commandlines_by_pid.get(pid, "")
+        )
         return token in commandline and (
             "persistent_process_runtime.py" in commandline
             or "--persistent-process-worker" in commandline
         )
 
-    def _public_process_state(self, state: dict[str, Any]) -> dict[str, Any]:
+    def _public_process_state(
+        self, state: dict[str, Any], *, commandlines_by_pid: dict[int, str] | None = None,
+    ) -> dict[str, Any]:
         lifecycle = str(state.get("state") or "unknown")
         if lifecycle in {"exited", "failed", "stopped"}:
             # A terminal receipt is the authority, not the historical PID.
@@ -306,7 +368,7 @@ class PersistentProcessActions:
             result.pop("token", None)
             return result
         manager_pid = int(state.get("manager_pid") or 0)
-        owned = self._owned(state)
+        owned = self._owned(state, commandlines_by_pid=commandlines_by_pid)
         # A live managed Popen handle is authoritative for processes launched by
         # this ActionRegistry. OS process enumeration is only needed for
         # recovered state after the ORDAX Runtime itself restarts.
@@ -729,6 +791,17 @@ class PersistentProcessActions:
                 and (mission_project is None or state["mission"].get("project_label") == mission_project)
             ]
         candidates.sort(key=lambda value: (float(value.get("started_at_unix") or 0), value["process_id"]), reverse=True)
+        live_pids: set[int] = set()
+        for state in candidates:
+            if state.get("state") not in {"starting", "running", "stopping"}:
+                continue
+            try:
+                pid = int(state.get("manager_pid") or 0)
+            except (TypeError, ValueError):
+                continue
+            if pid > 0:
+                live_pids.add(pid)
+        commandlines_by_pid = self._commandlines_for_pids(live_pids)
 
         def brief(state: dict[str, Any]) -> dict[str, Any]:
             argv = state.get("argv") or []
@@ -768,7 +841,10 @@ class PersistentProcessActions:
             if not pid and time.time() - float(raw.get("started_at_unix") or 0) > 10:
                 continue
             try:
-                state = self._public_process_state(self._load_process_state(project, raw["process_id"]))
+                state = self._public_process_state(
+                    self._load_process_state(project, raw["process_id"]),
+                    commandlines_by_pid=commandlines_by_pid,
+                )
                 checked_current[raw["process_id"]] = state
                 if state["running"]:
                     active.append(state)
@@ -793,7 +869,10 @@ class PersistentProcessActions:
                     state = {**raw, "running": False, "ownership_valid": False}
                 else:
                     # Keep live/starting transitions authoritative and checked.
-                    state = self._public_process_state(self._load_process_state(project, process_id))
+                    state = self._public_process_state(
+                        self._load_process_state(project, process_id),
+                        commandlines_by_pid=commandlines_by_pid,
+                    )
                 items.append(brief(state))
             except (OSError, ValueError, KeyError):
                 continue
