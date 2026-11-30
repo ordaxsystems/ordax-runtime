@@ -59,6 +59,65 @@ class WindowsMcpDistributionTests(unittest.TestCase):
         self.assertNotIn("presentation\\ORDAX Studio.exe", installer)
         self.assertNotIn("ORDAX Studio.exe\"; Flags: nowait", installer)
 
+    def test_product_mcp_and_local_runtime_do_not_import_optional_studio_modules(self):
+        # The repository also ships optional Studio consumers. The independent
+        # Product MCP transport and local device agent must not import them.
+        # Stub only the transport SDK: the contract job intentionally tests
+        # ownership/import boundaries without installing runtime dependencies.
+        script = (
+            "import sys, types\n"
+            f"sys.path.insert(0, {str(ROOT)!r})\n"
+            "class _FakeFastMCP:\n"
+            "    def __init__(self, name): self.name = name\n"
+            "    def tool(self, *args, **kwargs): return lambda fn: fn\n"
+            "class _FakeToolAnnotations:\n"
+            "    def __init__(self, **kwargs): self.values = kwargs\n"
+            "mcp_package = types.ModuleType('mcp')\n"
+            "server_package = types.ModuleType('mcp.server')\n"
+            "fastmcp_module = types.ModuleType('mcp.server.fastmcp')\n"
+            "types_module = types.ModuleType('mcp.types')\n"
+            "fastmcp_module.FastMCP = _FakeFastMCP\n"
+            "types_module.ToolAnnotations = _FakeToolAnnotations\n"
+            "types_module.ImageContent = type('ImageContent', (), {})\n"
+            "types_module.TextContent = type('TextContent', (), {})\n"
+            "httpx_module = types.ModuleType('httpx')\n"
+            "class _FakeHttpxError(Exception): pass\n"
+            "class _FakeConnectError(_FakeHttpxError): pass\n"
+            "class _FakeConnectTimeout(_FakeConnectError): pass\n"
+            "class _FakeBaseTransport: pass\n"
+            "for name in ('Client', 'HTTPTransport', 'Limits', 'Timeout', 'Request', 'Response'):\n"
+            "    setattr(httpx_module, name, type(name, (), {}))\n"
+            "httpx_module.BaseTransport = _FakeBaseTransport\n"
+            "httpx_module.HTTPError = _FakeHttpxError\n"
+            "httpx_module.RequestError = _FakeHttpxError\n"
+            "httpx_module.ConnectError = _FakeConnectError\n"
+            "httpx_module.ConnectTimeout = _FakeConnectTimeout\n"
+            "mcp_package.server = server_package\n"
+            "mcp_package.types = types_module\n"
+            "server_package.fastmcp = fastmcp_module\n"
+            "sys.modules.update({\n"
+            "    'mcp': mcp_package,\n"
+            "    'mcp.server': server_package,\n"
+            "    'mcp.server.fastmcp': fastmcp_module,\n"
+            "    'mcp.types': types_module,\n"
+            "    'httpx': httpx_module,\n"
+            "})\n"
+            "import ordax_dev_agent.product_mcp_server as product_mcp\n"
+            "import ordax_dev_agent.main\n"
+            "loaded = [name for name in sys.modules if "
+            "name == 'ordax_studio' or name.startswith('ordax_studio.')]\n"
+            "assert product_mcp.mcp.name == 'ordax-mcp', product_mcp.mcp.name\n"
+            "assert not loaded, loaded\n"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_clean_windows_install_has_manual_reactivation_shortcuts_without_second_agent(self):
         installer = INNO.read_text(encoding="utf-8")
         launcher = (ROOT / "packaging/windows/ordax_launcher.c").read_text(encoding="utf-8")
