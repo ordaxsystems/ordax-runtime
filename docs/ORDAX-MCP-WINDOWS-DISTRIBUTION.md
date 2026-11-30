@@ -40,9 +40,11 @@ a importação dos dois entrypoints não carregou nenhum módulo
 O repositório continua mantendo o pacote `ordax_studio` e seus comandos para
 construir o produto Studio em sua distribuição própria. O candidato MCP,
 porém, aplica um perfil de estágio explícito após instalar as dependências:
-remove `ordax_studio` do `site-packages` e elimina apenas os entry points
-`ordax-studio-mcp`, `ordax-project-mcp`, `ordax-studio` e `ordax-dev` do
-candidato. Os consumidores Studio e seu instalador não são alterados.
+remove `ordax_studio` do `site-packages` e elimina os entry points de host
+`ordax-studio-mcp`, `ordax-studio` e `ordax-dev` do candidato. O antigo alias
+`ordax-project-mcp`, duplicado de `ordax-studio-mcp`, já não é gerado pelo
+`pyproject.toml`; o pruner mantém a rejeição explícita para impedir que um wheel
+histórico o reintroduza. Os consumidores Studio e seu instalador não são alterados.
 
 O script `scripts/windows/prune-mcp-standalone-package.py` aplica esse perfil e
 remove tambem o servidor MCP Unity exclusivo dos utilitarios DEV
