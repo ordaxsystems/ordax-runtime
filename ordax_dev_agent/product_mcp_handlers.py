@@ -638,7 +638,7 @@ def terminal_exec(
     command: str | None = None,
     shell: bool = False,
     cwd: str = ".",
-    timeout_seconds: int = 900,
+    timeout_seconds: int = 60,
     env: dict[str, str] | None = None,
     space_id: str | None = None,
 ) -> dict[str, Any]:
@@ -858,10 +858,10 @@ def computer_terminal_exec(
     command: str | None = None,
     shell: bool = False,
     cwd: str | None = None,
-    timeout_seconds: int = 900,
+    timeout_seconds: int = 60,
     env: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Device-scoped terminal using the canonical bounded Runtime executor."""
+    """Run a short device command; use computer_process_start for long jobs."""
     args: dict[str, Any] = {"shell": shell, "timeout_seconds": timeout_seconds}
     if cwd is not None:
         args["cwd"] = cwd

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import inspect
 import os
 import unittest
 from unittest.mock import patch
@@ -236,6 +237,11 @@ class ProductMcpServerTests(unittest.TestCase):
         self.assertEqual(request["arguments"]["argv"], ["node", "--version"])
         self.assertEqual(request["arguments"]["cwd"], "C:/Users/example")
         self.assertEqual(request["arguments"]["timeout_seconds"], 10)
+
+    def test_foreground_terminal_defaults_are_short_and_supervised_jobs_are_separate(self):
+        self.assertEqual(inspect.signature(server.computer_terminal_exec).parameters["timeout_seconds"].default, 60)
+        self.assertEqual(inspect.signature(handlers.computer_terminal_exec).parameters["timeout_seconds"].default, 60)
+        self.assertEqual(inspect.signature(handlers.terminal_exec).parameters["timeout_seconds"].default, 60)
 
     def test_computer_filesystem_tools_route_without_project_scope(self):
         read = server.computer_text_read(
