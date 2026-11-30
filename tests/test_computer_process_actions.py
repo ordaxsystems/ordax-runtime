@@ -96,7 +96,7 @@ class ComputerProcessActionsTests(unittest.TestCase):
                     json.dumps(state), encoding="utf-8"
                 )
             with patch.object(registry, "_pid_running", side_effect=lambda pid: pid == 1337), patch.object(
-                registry, "_owned", side_effect=lambda state: state.get("manager_pid") == 1337
+                registry, "_owned", side_effect=lambda state, **kwargs: state.get("manager_pid") == 1337
             ):
                 listed = registry.execute("computer.process_list", {})
             self.assertTrue(listed.ok, listed.summary)
