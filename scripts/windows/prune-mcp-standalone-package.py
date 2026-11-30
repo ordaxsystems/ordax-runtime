@@ -14,7 +14,7 @@ REMOVED_ENTRY_POINTS = frozenset({
 
 def main() -> int:
     if len(sys.argv) != 2:
-        raise SystemExit("usage: prune-mcp-studio-package.py <site-packages>")
+        raise SystemExit("usage: prune-mcp-standalone-package.py <site-packages>")
     site = Path(sys.argv[1]).resolve(strict=True)
     if not site.is_dir():
         raise SystemExit("MCP site-packages path is not a directory")
@@ -25,6 +25,31 @@ def main() -> int:
             raise SystemExit("Refusing to remove unexpected ordax_studio package path")
         import shutil
         shutil.rmtree(studio)
+
+    # The standalone Product MCP uses Blender/Unity discovery and process
+    # helpers from this package, but its canonical actions are registered by
+    # ordax_dev_agent. Keep the developer-only Unity utility server out of
+    # this product profile; its source scripts remain available in DEV.
+    bridge = site / "mcp_blender_unity"
+    if bridge.is_symlink() or not bridge.is_dir():
+        raise SystemExit("Required mcp_blender_unity helper package is missing or unsafe")
+    legacy_server = bridge / "server.py"
+    if legacy_server.exists() or legacy_server.is_symlink():
+        if legacy_server.is_symlink() or not legacy_server.is_file():
+            raise SystemExit("Refusing to remove unexpected mcp_blender_unity/server.py path")
+        legacy_server.unlink()
+    pycache = bridge / "__pycache__"
+    if pycache.exists() or pycache.is_symlink():
+        if pycache.is_symlink() or not pycache.is_dir():
+            raise SystemExit("Refusing to inspect unexpected Blender/Unity bytecode directory")
+        for cached_server in pycache.glob("server.*.pyc"):
+            if cached_server.is_symlink() or not cached_server.is_file():
+                raise SystemExit("Refusing to remove unexpected cached Blender/Unity server path")
+            cached_server.unlink()
+        try:
+            pycache.rmdir()
+        except OSError:
+            pass
 
     metadata_files = sorted(site.glob("*.dist-info/entry_points.txt"))
     for metadata_file in metadata_files:
@@ -50,6 +75,10 @@ def main() -> int:
 
     if (site / "ordax_studio").exists():
         raise SystemExit("MCP package still contains ordax_studio")
+    if (bridge / "server.py").exists() or (bridge / "server.py").is_symlink():
+        raise SystemExit("MCP package still contains the retired Blender/Unity MCP server")
+    if not all((bridge / name).is_file() for name in ("config.py", "process.py")):
+        raise SystemExit("MCP package lost required shared Blender/Unity runtime helpers")
     for scripts_dir in (site / "Scripts", site / "scripts", site / "bin"):
         if not scripts_dir.is_dir():
             continue

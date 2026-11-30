@@ -44,10 +44,16 @@ remove `ordax_studio` do `site-packages` e elimina apenas os entry points
 `ordax-studio-mcp`, `ordax-project-mcp`, `ordax-studio` e `ordax-dev` do
 candidato. Os consumidores Studio e seu instalador não são alterados.
 
-O script `scripts/windows/prune-mcp-studio-package.py` faz essa separação e
-falha se o pacote ou os entry points voltarem a aparecer. O teste de
-regressão monta um estágio isolado e verifica a ausência do pacote e dos
-quatro comandos, preservando o entry point `ordax-mcp`. O registro opcional
+O script `scripts/windows/prune-mcp-standalone-package.py` aplica esse perfil e
+remove tambem o servidor MCP Unity exclusivo dos utilitarios DEV
+(`mcp_blender_unity/server.py`) e seus bytecodes. Ele preserva `config.py` e
+`process.py`, usados pelas acoes atuais do Runtime. O source do servidor e os
+scripts de captura/compilacao Unity continuam disponiveis no ambiente DEV/Studio;
+apenas o produto MCP independente nao distribui esse transporte separado.
+O script falha se o pacote, o servidor ou os entry points removidos voltarem a
+aparecer, ou se os helpers obrigatorios faltarem. O teste monta um estagio
+isolado e verifica esses limites, preservando o entry point `ordax-mcp`.
+O registro opcional
 de App Intelligence continua seguro sem o pacote: `load_app_intelligence_registry()`
 retorna `available=false` e lista vazia; isso desativa apenas a descoberta
 semântica opcional de apps, sem impedir o Runtime, o transporte Product, a

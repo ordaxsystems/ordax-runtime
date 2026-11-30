@@ -63,14 +63,21 @@ class WindowsMcpDistributionTests(unittest.TestCase):
         import configparser
         import tempfile
 
-        prune = ROOT / "scripts/windows/prune-mcp-studio-package.py"
+        prune = ROOT / "scripts/windows/prune-mcp-standalone-package.py"
         builder = BUILDER.read_text(encoding="utf-8")
         self.assertTrue(prune.is_file())
-        self.assertIn("prune-mcp-studio-package.py", builder)
+        self.assertIn("prune-mcp-standalone-package.py", builder)
         with tempfile.TemporaryDirectory(prefix="ordax-mcp-prune-") as temp:
             site = Path(temp)
             (site / "ordax_studio").mkdir()
             (site / "ordax_studio" / "__init__.py").write_text("", encoding="utf-8")
+            bridge = site / "mcp_blender_unity"
+            bridge.mkdir()
+            for name in ("__init__.py", "config.py", "process.py", "server.py"):
+                (bridge / name).write_text("# fixture\n", encoding="utf-8")
+            cache = bridge / "__pycache__"
+            cache.mkdir()
+            (cache / "server.cpython-312.pyc").write_bytes(b"legacy-cache")
             bin_dir = site / "bin"
             bin_dir.mkdir()
             (bin_dir / "ordax-studio-mcp.exe").write_bytes(b"studio-mcp")
@@ -93,6 +100,10 @@ class WindowsMcpDistributionTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertFalse((site / "ordax_studio").exists())
+            self.assertFalse((bridge / "server.py").exists())
+            self.assertFalse((cache / "server.cpython-312.pyc").exists())
+            self.assertTrue((bridge / "config.py").is_file())
+            self.assertTrue((bridge / "process.py").is_file())
             self.assertFalse((bin_dir / "ordax-studio-mcp.exe").exists())
             self.assertFalse((bin_dir / "ordax-studio.exe").exists())
             self.assertTrue((bin_dir / "ordax-mcp.exe").exists())
@@ -152,6 +163,7 @@ class WindowsMcpDistributionTests(unittest.TestCase):
             "name == 'ordax_studio' or name.startswith('ordax_studio.')]\n"
             "assert product_mcp.mcp.name == 'ordax-mcp', product_mcp.mcp.name\n"
             "assert not loaded, loaded\n"
+            "assert 'mcp_blender_unity.server' not in sys.modules\n"
         )
         result = subprocess.run(
             [sys.executable, "-c", script],
@@ -161,6 +173,13 @@ class WindowsMcpDistributionTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_mcp_pruner_changes_trigger_candidate_validation(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        trigger = workflow.split("paths: &mcp_candidate_paths", 1)[1].split(
+            "  # Only package-relevant changes", 1
+        )[0]
+        self.assertIn('      - "scripts/windows/prune-mcp-standalone-package.py"', trigger)
 
     def test_clean_windows_install_has_manual_reactivation_shortcuts_without_second_agent(self):
         installer = INNO.read_text(encoding="utf-8")

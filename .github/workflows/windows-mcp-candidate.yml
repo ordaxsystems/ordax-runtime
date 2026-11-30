@@ -5,6 +5,7 @@ on:
     paths: &mcp_candidate_paths
       - ".github/workflows/windows-mcp-candidate.yml"
       - "scripts/windows/build-ordax-mcp.ps1"
+      - "scripts/windows/prune-mcp-standalone-package.py"
       - "scripts/windows/get-locked-embedded-python.ps1"
       - "packaging/windows/embedded-python.lock.json"
       - "packaging/windows/inno-compiler.lock.json"
