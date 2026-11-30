@@ -25,7 +25,6 @@ desktop = [
 [project.scripts]
 ordax-mcp = "ordax_dev_agent.product_mcp_server:main"
 ordax-studio-mcp = "ordax_studio.mcp_server:main"
-ordax-project-mcp = "ordax_studio.mcp_server:main"
 ordax-dev-agent = "ordax_dev_agent.main:main"
 ordax-owner-grants = "ordax_dev_agent.owner_grants_cli:main"
 ordax-owner-device-connect = "ordax_dev_agent.owner_device_connect_cli:main"

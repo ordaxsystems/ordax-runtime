@@ -20,6 +20,11 @@ class CanonicalMcpEntrypointTests(unittest.TestCase):
         self.assertNotIn("ordax_studio", scripts["ordax-mcp"])
         self.assertNotIn("ordax-product-mcp", scripts)
         self.assertNotIn("ordax-studio-remote-mcp", scripts)
+        self.assertNotIn("ordax-project-mcp", scripts)
+        self.assertEqual(
+            scripts["ordax-studio-mcp"],
+            "ordax_studio.mcp_server:main",
+        )
 
     def test_windows_mcp_launcher_uses_canonical_product_server(self):
         launcher = (ROOT / "scripts" / "windows" / "mcp-start.ps1").read_text(encoding="utf-8")
