@@ -37,28 +37,21 @@ onboarding, supervisão ou transporte. No Windows físico em 29/11/2026,
 a importação dos dois entrypoints não carregou nenhum módulo
 `ordax_studio`.
 
-Há, porém, uma **compatibilidade de empacotamento ainda compartilhada**:
-o `pyproject.toml` do repositório também publica o pacote opcional
-`ordax_studio` e os comandos locais `ordax-studio-mcp`,
-`ordax-project-mcp`, `ordax-studio` e `ordax-dev`, porque o mesmo
-repositório ainda constrói o consumidor Studio. Esses módulos estão
-fisicamente presentes no Python privado atual, mas não são o entrypoint
-Product MCP nem foram carregados pelo processo Runtime testado. Não
-configurar clientes remotos com o MCP local antigo do Studio; usar
-somente a identidade remota `ordax-mcp` e o endpoint Product definido
-pela Platform.
+O repositório continua mantendo o pacote `ordax_studio` e seus comandos para
+construir o produto Studio em sua distribuição própria. O candidato MCP,
+porém, aplica um perfil de estágio explícito após instalar as dependências:
+remove `ordax_studio` do `site-packages` e elimina apenas os entry points
+`ordax-studio-mcp`, `ordax-project-mcp`, `ordax-studio` e `ordax-dev` do
+candidato. Os consumidores Studio e seu instalador não são alterados.
 
-O registro estático de App Intelligence que o builder Studio materializa
-em `ordax_studio/app_intelligence_registry.json` não é incluído no
-candidato MCP independente. Nesse destino,
-`load_app_intelligence_registry()` retorna `available=false` e lista
-vazia; isso desativa apenas a descoberta semântica opcional de apps e
-não impede o Runtime, o transporte Product, a identidade do Device nem
-as ações autorizadas. Não importar nem instalar Studio para preencher
-esse catálogo. Uma futura separação física dos módulos/entrypoints
-opcionais deve ser feita como perfil de distribuição próprio, preservando
-os consumidores Studio existentes; não remover o pacote inteiro nem
-alterar os aliases locais sem migrar esses consumidores.
+O script `scripts/windows/prune-mcp-studio-package.py` faz essa separação e
+falha se o pacote ou os entry points voltarem a aparecer. O teste de
+regressão monta um estágio isolado e verifica a ausência do pacote e dos
+quatro comandos, preservando o entry point `ordax-mcp`. O registro opcional
+de App Intelligence continua seguro sem o pacote: `load_app_intelligence_registry()`
+retorna `available=false` e lista vazia; isso desativa apenas a descoberta
+semântica opcional de apps, sem impedir o Runtime, o transporte Product, a
+identidade do Device ou as ações autorizadas.
 ## Perfil de host do OrdaX Desktop (fonte, sem ativacao)
 
 O Desktop Windows do OrdaX OS e um host do **mesmo produto OrdaX**,
