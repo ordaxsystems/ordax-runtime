@@ -173,6 +173,7 @@ class WindowsMcpDistributionTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("Tool already exists:", result.stderr)
 
     def test_mcp_pruner_changes_trigger_candidate_validation(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")

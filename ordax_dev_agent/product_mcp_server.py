@@ -90,11 +90,11 @@ _register_delegate("product_action_status", annotations=ToolAnnotations(
     readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False,
 ))
 
-# All non-overridden tools reuse the existing typed handlers. Computer actions
-# that were already device-scoped (filesystem/process/access status) are also
-# reused. Only the legacy desktop wrappers below are replaced because they used
-# to carry a synthetic project argument.
-_DEVICE_DESKTOP_TOOL_NAMES = {
+# Every tool with an explicit Product MCP wrapper is excluded from the generic
+# handler loop. This keeps USB and device-desktop registration single-owner.
+_EXPLICIT_TOOL_NAMES = {
+    "usb_list",
+    "usb_inspect",
     "computer_windows",
     "computer_active_window",
     "computer_screenshot",
@@ -113,7 +113,7 @@ _DEVICE_DESKTOP_TOOL_NAMES = {
 }
 
 for _tool in PRODUCT_MCP_TOOLS:
-    if _tool.name not in _DEVICE_DESKTOP_TOOL_NAMES:
+    if _tool.name not in _EXPLICIT_TOOL_NAMES:
         _register_delegate(_tool.name)
 
 
@@ -370,16 +370,6 @@ def computer_hotkey(
         space_id=space_id,
         arguments={"keys": keys},
     )
-
-
-# Preserve the historical direct-Python call surface while callers migrate.
-# These aliases are assigned only *after* FastMCP captured the clean device-
-# scoped functions above, so they never reintroduce project into the MCP schema.
-# They can be removed with the historical handler module once internal callers
-# have migrated.
-_MCP_DEVICE_TOOLS = {name: globals()[name] for name in _DEVICE_DESKTOP_TOOL_NAMES}
-for _name in _DEVICE_DESKTOP_TOOL_NAMES:
-    globals()[_name] = _delegate(getattr(handlers, _name))
 
 
 def main() -> None:
