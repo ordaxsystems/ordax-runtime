@@ -15,27 +15,27 @@ if (-not (Test-Path $python)) {
 $needsInstall = $Reinstall
 
 if (-not $needsInstall) {
-    & $python -c "from mcp.server.fastmcp import FastMCP; import ordax_studio, ordax_dev_agent; print('ORDAX Studio MCP dependencies OK')" 2>$null
+    & $python -c "from mcp.server.fastmcp import FastMCP; import ordax_dev_agent.product_mcp_server; print('OrdaX MCP dependencies OK')" 2>$null
     if ($LASTEXITCODE -ne 0) {
         $needsInstall = $true
     }
 }
 
 if ($needsInstall) {
-    Write-Host "Installing ORDAX Studio MCP dependencies..."
+    Write-Host "Installing OrdaX MCP development dependencies..."
     & $python -m pip install --upgrade pip
     & $python -m pip install -e $repoRoot --upgrade
 
     if ($LASTEXITCODE -ne 0) {
-        throw "Failed to install ORDAX Studio MCP dependencies."
+        throw "Failed to install OrdaX MCP development dependencies."
     }
 
-    & $python -c "from mcp.server.fastmcp import FastMCP; import ordax_studio, ordax_dev_agent; print('ORDAX Studio MCP dependencies OK')"
+    & $python -c "from mcp.server.fastmcp import FastMCP; import ordax_dev_agent.product_mcp_server; print('OrdaX MCP dependencies OK')"
     if ($LASTEXITCODE -ne 0) {
-        throw "ORDAX Studio MCP dependency validation failed after installation."
+        throw "OrdaX MCP dependency validation failed after installation."
     }
 }
 
-Write-Host "Starting ORDAX Studio MCP..."
-& $python -m ordax_studio.mcp_server
+Write-Host "Starting canonical OrdaX MCP..."
+& $python -m ordax_dev_agent.product_mcp_server
 exit $LASTEXITCODE
