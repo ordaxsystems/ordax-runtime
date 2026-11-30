@@ -81,7 +81,7 @@ New-Item $site -ItemType Directory -Force | Out-Null
 & python -m pip install --disable-pip-version-check --no-compile --upgrade --target $site $root
 if ($LASTEXITCODE -ne 0) { throw "Runtime dependency installation failed" }
 $privatePython = Join-Path $runtime "python.exe"
-& python (Join-Path $root 'scripts\windows\prune-mcp-studio-package.py') $site
+& python (Join-Path $root 'scripts\windows\prune-mcp-standalone-package.py') $site
 if ($LASTEXITCODE -ne 0) { throw 'MCP package retained Studio modules or entry points' }
 & (Join-Path $root "scripts\windows\assert-runtime-package-capabilities.ps1") -PrivatePython $privatePython -RuntimeRoot $runtime -Phase staged
 if ($LASTEXITCODE -ne 0) { throw "Private Runtime package capability gate failed" }
