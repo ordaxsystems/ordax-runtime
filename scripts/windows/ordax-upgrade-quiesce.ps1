@@ -81,24 +81,54 @@ function Assert-NoLiveOrphanSupervisedChild {
     if ($childPid -le 0) { return }
     $child = Get-ExactProcessOrNull -TargetPid $childPid
     if ($null -eq $child) { return }
+
+    $exactBirth = $null -ne $Record.PSObject.Properties['child_created_at_unix']
+    $exactImage = $null -ne $Record.PSObject.Properties['child_executable_path']
+    if ($exactBirth -ne $exactImage) {
+        throw 'ORDAX_UPGRADE_SUPERVISOR_CHILD_IDENTITY_UNVERIFIED'
+    }
+    if ($exactBirth) {
+        $recordedStarted = [double]$Record.child_created_at_unix
+    } else {
+        $recordedStarted = [double]$Record.running_at_unix
+    }
+    if ($recordedStarted -le 0 -or [double]::IsNaN($recordedStarted) -or
+        [double]::IsInfinity($recordedStarted)) {
+        throw 'ORDAX_UPGRADE_SUPERVISOR_CHILD_IDENTITY_UNVERIFIED'
+    }
+
+    $expectedCommand = $null
+    if ($exactImage) {
+        $expectedCommand = [string]$Record.child_executable_path
+    } else {
+        $command = @($Record.argv)
+        if ($command.Count -gt 0 -and $command[0] -is [string]) {
+            $expectedCommand = [string]$command[0]
+        }
+    }
+    if ($expectedCommand) {
+        $expectedLeaf = [IO.Path]::GetFileName($expectedCommand.Replace('/', '\'))
+        $expectedExtension = [IO.Path]::GetExtension($expectedLeaf)
+        $knownNativeNames = @('node', 'python', 'pythonw', 'powershell', 'pwsh', 'cmd', 'git', 'gh', 'blender', 'cloudflared')
+        if ($expectedExtension -in @('.exe', '.com') -or
+            (!$expectedExtension -and $expectedLeaf -in $knownNativeNames)) {
+            $expectedName = [IO.Path]::GetFileNameWithoutExtension($expectedLeaf)
+            $actualName = [string]$child.ProcessName
+            # ProcessName is kernel-observed even when a protected service
+            # denies Path/StartTime. A different known executable image proves
+            # this PID was recycled. Matching/unknown names still require the
+            # original creation-time and full-path proof below.
+            if ($expectedName -and $actualName -and $actualName -ine $expectedName) {
+                return
+            }
+        }
+    }
+
     try {
         $actualPath = [IO.Path]::GetFullPath([string]$child.Path)
         $actualStarted = ([double]$child.StartTime.ToUniversalTime().Ticks - 621355968000000000) / 10000000
-        $exactBirth = $null -ne $Record.PSObject.Properties['child_created_at_unix']
-        $exactImage = $null -ne $Record.PSObject.Properties['child_executable_path']
-        if ($exactBirth -ne $exactImage) {
-            throw 'ORDAX_UPGRADE_SUPERVISOR_CHILD_IDENTITY_UNVERIFIED'
-        }
-        if ($exactBirth) {
-            $recordedStarted = [double]$Record.child_created_at_unix
-        } else {
-            $recordedStarted = [double]$Record.running_at_unix
-        }
     } catch {
         # Unknown ownership is not evidence that stopping the owner is safe.
-        throw 'ORDAX_UPGRADE_SUPERVISOR_CHILD_IDENTITY_UNVERIFIED'
-    }
-    if ($recordedStarted -le 0) {
         throw 'ORDAX_UPGRADE_SUPERVISOR_CHILD_IDENTITY_UNVERIFIED'
     }
     $tolerance = 10
@@ -107,17 +137,10 @@ function Assert-NoLiveOrphanSupervisedChild {
         # Definitively different start time: a recycled PID, not this child.
         return
     }
-    if ($exactImage) {
-        $command = @([string]$Record.child_executable_path)
-    } else {
-        $command = @($Record.argv)
-    }
-    if ($command.Count -lt 1 -or
-        !($command[0] -is [string]) -or
-        ![IO.Path]::IsPathRooted([string]$command[0])) {
+    if (!$expectedCommand -or ![IO.Path]::IsPathRooted($expectedCommand)) {
         throw 'ORDAX_UPGRADE_SUPERVISOR_CHILD_IDENTITY_UNVERIFIED'
     }
-    $expectedPath = [IO.Path]::GetFullPath([string]$command[0])
+    $expectedPath = [IO.Path]::GetFullPath($expectedCommand)
     if ($actualPath -ine $expectedPath) {
         throw 'ORDAX_UPGRADE_SUPERVISOR_CHILD_IDENTITY_UNVERIFIED'
     }
