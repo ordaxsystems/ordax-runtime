@@ -71,6 +71,11 @@ class WindowsMcpDistributionTests(unittest.TestCase):
             site = Path(temp)
             (site / "ordax_studio").mkdir()
             (site / "ordax_studio" / "__init__.py").write_text("", encoding="utf-8")
+            bin_dir = site / "bin"
+            bin_dir.mkdir()
+            (bin_dir / "ordax-studio-mcp.exe").write_bytes(b"studio-mcp")
+            (bin_dir / "ordax-studio.exe").write_bytes(b"studio")
+            (bin_dir / "ordax-mcp.exe").write_bytes(b"product-mcp")
             metadata = site / "ordax_runtime-0.4.8.dist-info"
             metadata.mkdir()
             (metadata / "entry_points.txt").write_text(
@@ -88,6 +93,9 @@ class WindowsMcpDistributionTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertFalse((site / "ordax_studio").exists())
+            self.assertFalse((bin_dir / "ordax-studio-mcp.exe").exists())
+            self.assertFalse((bin_dir / "ordax-studio.exe").exists())
+            self.assertTrue((bin_dir / "ordax-mcp.exe").exists())
             parser = configparser.ConfigParser(interpolation=None)
             parser.read(metadata / "entry_points.txt", encoding="utf-8")
             self.assertEqual(

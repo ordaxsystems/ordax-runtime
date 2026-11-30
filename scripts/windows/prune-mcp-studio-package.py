@@ -40,7 +40,7 @@ def main() -> int:
             with metadata_file.open("w", encoding="utf-8", newline="\n") as stream:
                 parser.write(stream)
 
-    for scripts_dir in (site / "Scripts", site / "scripts"):
+    for scripts_dir in (site / "Scripts", site / "scripts", site / "bin"):
         if not scripts_dir.is_dir():
             continue
         for name in REMOVED_ENTRY_POINTS:
@@ -50,6 +50,17 @@ def main() -> int:
 
     if (site / "ordax_studio").exists():
         raise SystemExit("MCP package still contains ordax_studio")
+    for scripts_dir in (site / "Scripts", site / "scripts", site / "bin"):
+        if not scripts_dir.is_dir():
+            continue
+        leaked = [
+            candidate.name
+            for name in REMOVED_ENTRY_POINTS
+            for candidate in scripts_dir.glob(name + "*")
+            if candidate.exists()
+        ]
+        if leaked:
+            raise SystemExit(f"MCP package retains Studio executable wrappers: {sorted(leaked)}")
     for metadata_file in metadata_files:
         parser = configparser.ConfigParser(interpolation=None)
         parser.optionxform = str
