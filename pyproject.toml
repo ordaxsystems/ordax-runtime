@@ -30,7 +30,6 @@ ordax-owner-grants = "ordax_dev_agent.owner_grants_cli:main"
 ordax-owner-device-connect = "ordax_dev_agent.owner_device_connect_cli:main"
 ordax-device-agent = "ordax_device_agent.main:main"
 ordax-device-mcp = "ordax_device_agent.mcp_server:main"
-ordax-connector-mcp = "ordax_device_agent.mcp_server:main"
 ordax-studio = "ordax_studio.cli:main"
 ordax-dev = "ordax_studio.product_web_desktop:main"
 
