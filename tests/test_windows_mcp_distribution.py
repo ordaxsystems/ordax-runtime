@@ -62,9 +62,33 @@ class WindowsMcpDistributionTests(unittest.TestCase):
     def test_product_mcp_and_local_runtime_do_not_import_optional_studio_modules(self):
         # The repository also ships optional Studio consumers. The independent
         # Product MCP transport and local device agent must not import them.
+        # Stub only the transport SDK: the contract job intentionally tests
+        # ownership/import boundaries without installing runtime dependencies.
         script = (
-            "import sys\n"
+            "import sys, types\n"
             f"sys.path.insert(0, {str(ROOT)!r})\n"
+            "class _FakeFastMCP:\n"
+            "    def __init__(self, name): self.name = name\n"
+            "    def tool(self, *args, **kwargs): return lambda fn: fn\n"
+            "class _FakeToolAnnotations:\n"
+            "    def __init__(self, **kwargs): self.values = kwargs\n"
+            "mcp_package = types.ModuleType('mcp')\n"
+            "server_package = types.ModuleType('mcp.server')\n"
+            "fastmcp_module = types.ModuleType('mcp.server.fastmcp')\n"
+            "types_module = types.ModuleType('mcp.types')\n"
+            "fastmcp_module.FastMCP = _FakeFastMCP\n"
+            "types_module.ToolAnnotations = _FakeToolAnnotations\n"
+            "types_module.ImageContent = type('ImageContent', (), {})\n"
+            "types_module.TextContent = type('TextContent', (), {})\n"
+            "mcp_package.server = server_package\n"
+            "mcp_package.types = types_module\n"
+            "server_package.fastmcp = fastmcp_module\n"
+            "sys.modules.update({\n"
+            "    'mcp': mcp_package,\n"
+            "    'mcp.server': server_package,\n"
+            "    'mcp.server.fastmcp': fastmcp_module,\n"
+            "    'mcp.types': types_module,\n"
+            "})\n"
             "import ordax_dev_agent.product_mcp_server as product_mcp\n"
             "import ordax_dev_agent.main\n"
             "loaded = [name for name in sys.modules if "
