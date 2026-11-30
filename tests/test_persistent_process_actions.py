@@ -207,6 +207,47 @@ class PersistentProcessActionsTests(unittest.TestCase):
         self.assertTrue(all(not item["ownership_valid"] for item in result.data["processes"]))
         self.assertTrue(all("token" not in item for item in result.data["processes"]))
 
+    def test_list_batches_legacy_manager_commandline_ownership_probes(self):
+        project = self.registry._project({"project": "demo"})
+        root = self.registry._process_root(project)
+        root.mkdir(parents=True, exist_ok=True)
+        commandlines = {}
+        for index in range(12):
+            process_id = f"00000000-0000-4000-8001-{index:012d}"
+            pid = 5000 + index
+            token = f"legacy-manager-token-{index}"
+            commandlines[pid] = (
+                f"python persistent_process_runtime.py --token {token}"
+            )
+            (root / f"{process_id}.json").write_text(json.dumps({
+                "process_id": process_id,
+                "project": "demo",
+                "state": "running",
+                "manager_pid": pid,
+                "token": token,
+                "started_at_unix": time.time() - 2,
+                "argv": ["python", "-c", "pass"],
+            }), encoding="utf-8")
+
+        with (
+            patch.object(self.registry, "_pid_running", return_value=True),
+            patch.object(self.registry, "_pid_created_at_unix", return_value=None),
+            patch.object(
+                self.registry, "_commandlines_for_pids", return_value=commandlines
+            ) as batch_probe,
+            patch.object(
+                self.registry, "_commandline",
+                side_effect=AssertionError("per-PID CIM lookup is not allowed"),
+            ),
+        ):
+            result = self.registry.execute("process.list", {"project": "demo"})
+
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(12, result.data["returned"])
+        self.assertTrue(all(item["running"] for item in result.data["processes"]))
+        self.assertEqual(set(range(5000, 5012)), batch_probe.call_args.args[0])
+        batch_probe.assert_called_once()
+
     def test_log_byte_cursor_reads_once_without_splitting_utf8(self):
         project = self.registry._project({"project": "demo"})
         process_id = "12345678-1234-4234-8234-123456789012"
