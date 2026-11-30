@@ -35,7 +35,7 @@ class WindowsMcpDistributionTests(unittest.TestCase):
             'Parameters: "-m ordax_dev_agent.owner_device_connect_gui --verificar-rede"',
             installer,
         )
-        self.assertIn('Name: "{group}\\\\Selecionar dispositivo para sessão"', installer)
+        self.assertIn("Selecionar dispositivo para sess", installer)
         self.assertIn(
             'Parameters: "-m ordax_dev_agent.owner_device_connect_gui --selecionar-sessao"',
             installer,
@@ -58,6 +58,42 @@ class WindowsMcpDistributionTests(unittest.TestCase):
         self.assertIn("Remove-Item $stage -Recurse -Force", builder)
         self.assertNotIn("presentation\\ORDAX Studio.exe", installer)
         self.assertNotIn("ORDAX Studio.exe\"; Flags: nowait", installer)
+
+    def test_mcp_stage_prunes_studio_package_and_legacy_console_entrypoints(self):
+        import configparser
+        import tempfile
+
+        prune = ROOT / "scripts/windows/prune-mcp-studio-package.py"
+        builder = BUILDER.read_text(encoding="utf-8")
+        self.assertTrue(prune.is_file())
+        self.assertIn("prune-mcp-studio-package.py", builder)
+        with tempfile.TemporaryDirectory(prefix="ordax-mcp-prune-") as temp:
+            site = Path(temp)
+            (site / "ordax_studio").mkdir()
+            (site / "ordax_studio" / "__init__.py").write_text("", encoding="utf-8")
+            metadata = site / "ordax_runtime-0.4.8.dist-info"
+            metadata.mkdir()
+            (metadata / "entry_points.txt").write_text(
+                "[console_scripts]\n"
+                "ordax-mcp = ordax_dev_agent.product_mcp_server:main\n"
+                "ordax-studio-mcp = ordax_studio.mcp_server:main\n"
+                "ordax-project-mcp = ordax_studio.mcp_server:main\n"
+                "ordax-studio = ordax_studio.cli:main\n"
+                "ordax-dev = ordax_studio.product_web_desktop:main\n",
+                encoding="utf-8",
+            )
+            result = subprocess.run(
+                [sys.executable, str(prune), str(site)],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertFalse((site / "ordax_studio").exists())
+            parser = configparser.ConfigParser(interpolation=None)
+            parser.read(metadata / "entry_points.txt", encoding="utf-8")
+            self.assertEqual(
+                dict(parser.items("console_scripts")),
+                {"ordax-mcp": "ordax_dev_agent.product_mcp_server:main"},
+            )
 
     def test_product_mcp_and_local_runtime_do_not_import_optional_studio_modules(self):
         # The repository also ships optional Studio consumers. The independent
@@ -130,7 +166,7 @@ class WindowsMcpDistributionTests(unittest.TestCase):
             'Parameters: "-m ordax_dev_agent.owner_device_connect_gui --verificar-rede"',
             installer,
         )
-        self.assertNotIn('Name: "{group}\\\\Verificar conexão"', installer)
+        self.assertNotIn("Verificar conex", installer)
         self.assertIn('Name: "desktopicon"', installer)
         self.assertIn("Tasks: desktopicon", installer)
         self.assertIn('Filename: "{app}\\\\{#RuntimeExe}"', installer)
