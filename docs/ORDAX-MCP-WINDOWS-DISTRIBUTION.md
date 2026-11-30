@@ -684,3 +684,5 @@ grants e não habilita `project-browser-automation` sozinho. Esses passos são
 Owner-only; a prova E2E positiva permanece bloqueada enquanto faltarem.
 O vínculo confirmado também passa a rebinder as ações `browser.*`,
 `artifacts.list` e `artifact.preview` ao mesmo projeto local verificado.
+
+The independent package-pruning step also removes Studio-only console wrappers from `site-packages/bin`, in addition to `Scripts`/`scripts`, and fails closed if any remain.
