@@ -1170,6 +1170,8 @@ class ProductActionGateway:
                 device_id=context.device_id,
                 space_id=context.space_id,
                 grant_id=grant.grant_id,
+                action=action,
+                actions=grant.actions,
             ):
                 local_result = self.executor.execute(spec.local_action, body)
             result = _sanitize_product_result(
