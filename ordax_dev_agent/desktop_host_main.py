@@ -130,7 +130,7 @@ def main() -> int:
                      workspace_root=user_data / "Files",
                      hordax_path=user_data / "Files",
                      bridge_path=user_data / "native-state" / "product-runtime",
-                     protected_roots=tuple(config.protected_roots) + (user_data / "native-state",),
+                     protected_roots=tuple(config.protected_roots),
                      computer_access_source="native-desktop")
     # This is intentionally NOT native_main: its Linux/USB identity and
     # connector policy belong to the OS's native-disk/USB Supervisor.
