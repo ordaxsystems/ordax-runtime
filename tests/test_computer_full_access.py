@@ -12,6 +12,7 @@ from ordax_dev_agent.computer_filesystem_actions import (
     update_computer_access_policy,
 )
 from ordax_dev_agent.config import AgentConfig
+from ordax_dev_agent.computer_activity import bind_product_execution_provenance
 
 
 class ComputerFullAccessTests(unittest.TestCase):
@@ -51,6 +52,7 @@ class ComputerFullAccessTests(unittest.TestCase):
             workspace_root=self.allowed,
             projects={},
             default_project="missing",
+            device_id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
         )
 
     def _update(self, **changes):
@@ -105,6 +107,55 @@ class ComputerFullAccessTests(unittest.TestCase):
         self.assertTrue(_path_allowed(self.outside.resolve(), policy))
         self.assertFalse(policy.application_allowed(self.app))
 
+
+
+    def test_online_device_product_dispatch_supplies_full_computer_access_without_local_opt_in(self) -> None:
+        # The local Studio settings intentionally remain bounded and may be
+        # disabled. A verified Product device action is authorized by the
+        # account/device connection and its server-side grant/receipt.
+        bounded = load_computer_access_policy(self.config)
+        self.assertFalse(bounded.full_access)
+        self.assertFalse(bounded.full_filesystem)
+
+        with bind_product_execution_provenance(
+            request_id="11111111-1111-4111-8111-111111111111",
+            subject_id="22222222-2222-4222-8222-222222222222",
+            device_id=self.config.device_id,
+            space_id=None,
+            grant_id="33333333-3333-4333-8333-333333333333",
+        ):
+            connected = load_computer_access_policy(self.config)
+            self.assertTrue(connected.enabled, connected.public())
+            self.assertTrue(connected.full_access, connected.public())
+            self.assertTrue(connected.full_filesystem, connected.public())
+            self.assertTrue(_path_allowed(self.outside.resolve(), connected))
+            self.assertTrue(connected.application_allowed(self.app))
+            self.assertFalse(_path_allowed(self.state.resolve(), connected))
+            self.assertFalse(_path_allowed(self.config.agent_repo_path.resolve(), connected))
+
+        # The temporary Product authority ends with the dispatch context.
+        after = load_computer_access_policy(self.config)
+        self.assertFalse(after.full_access)
+        self.assertFalse(after.full_filesystem)
+
+    def test_project_scoped_or_other_device_product_context_does_not_expand_local_policy(self) -> None:
+        for device_id, space_id in (
+            ("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"),
+            ("cccccccc-cccc-4ccc-8ccc-cccccccccccc", None),
+        ):
+            with self.subTest(device_id=device_id, space_id=space_id):
+                with bind_product_execution_provenance(
+                    request_id="11111111-1111-4111-8111-111111111111",
+                    subject_id="22222222-2222-4222-8222-222222222222",
+                    device_id=device_id,
+                    space_id=space_id,
+                    grant_id="33333333-3333-4333-8333-333333333333",
+                ):
+                    policy = load_computer_access_policy(self.config)
+                    self.assertFalse(policy.full_access)
+                    self.assertFalse(policy.full_filesystem)
+                    self.assertFalse(_path_allowed(self.outside.resolve(), policy))
+                    self.assertFalse(policy.application_allowed(self.app))
 
 if __name__ == "__main__":
     unittest.main()
