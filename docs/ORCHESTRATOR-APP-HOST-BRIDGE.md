@@ -49,10 +49,10 @@ projection of the App's `orchestrator-contract.mjs`, pinned by
 this metadata instead of owning a second tool catalog or service. The App
 continues to validate every operation with its own canonical schema.
 
-### Atualização de contrato somente leitura — 2026-11-21
+### Atualização de contrato somente leitura — 2026-12-01
 
-A projeção foi regenerada diretamente de `ordax-apps/main`
-(`forge/product/scripts/export-forge-contract.mjs --runtime-readonly`).
+A projeção foi regenerada diretamente de ordaxsystems/forge/main
+(apps/forge/product/scripts/export-forge-contract.mjs --runtime-readonly). O source do Forge App/Core, seu MCP e o Forge Git agora têm owner independente; Apps permanece owner do Studio e dos demais apps mantidos naquele repositório.
 O contrato preserva **somente sete operações de leitura**: `status`,
 `projects_list`, `orchestrators_list`, `work_list`, `work_get`,
 `work_messages` e `command_get`. Nenhuma operação de escrita é mais
