@@ -6,9 +6,9 @@ O comando `computer_terminal_exec` executa no dispositivo autorizado sem exigir
 Space, projeto GitHub ou slug local. É uma capacidade **distinta** da já
 existente `terminal_exec`, que continua restrita a projetos versionados.
 
-- `computer.terminal_exec`: escopo **device**; perfil Owner
-  `device-native-terminal` ou `full-computer-control`; política local
-  `enabled=true` e `full_access=true` obrigatórias.
+- `computer.terminal_exec`: escopo **device**; incluído no único perfil Owner
+  `full-computer-control`, ativado uma vez para o dispositivo na Conta OrdaX.
+  Não exige `device-native-terminal` nem um segundo `full_access` local.
 - `terminal.exec`: escopo **project**; mantém o vínculo obrigatório de
   projeto/repositório, com o perfil `project-native-terminal`.
 - O Control Plane (PostgreSQL + catálogo da Platform) é autoridade final
@@ -24,8 +24,9 @@ existente `terminal_exec`, que continua restrita a projetos versionados.
 - Por definição, terminal com consentimento do Owner roda com permissões
   do usuário do sistema operacional. O usuário deve compreender que scripts
   podem modificar quaisquer recursos aos quais esse usuário possua acesso.
-- O novo grant não está implícito em `computer-filesystem`, em permissões
-  apenas de observação ou no vínculo de projeto.
+- As ações `computer.*` do dispositivo compartilham o mesmo perfil
+  `full-computer-control`; não existe grant adicional por terminal, processos,
+  edição de texto, clipboard ou descoberta do catálogo local.
 
 ## Gates
 
@@ -45,9 +46,9 @@ O estado reside em `state_dir/device-processes/<device_id>`, **nunca** no
 diretório `processes/<project>`, e cada recibo mantém a identidade do
 dispositivo, verificada na leitura. Nenhum projeto GitHub é criado.
 
-- Perfil Owner específico: `device-native-process`, diferente de
-  `device-native-terminal` e de `project-native-process`.
-- Política local obrigatória: `enabled && full_access`.
+- Perfil Owner: o mesmo `full-computer-control` da ativação do computador.
+- Não existe grant de dispositivo separado para processos nem toggle local
+  adicional para uma execução MCP atestada.
 - O Control Plane atestado exige UUID, cliente/Owner vinculados, grant atual,
   `project=null` e operações limitadas antes da fila canônica.
 - O supervisor continua responsável pelo processo filho, token de propriedade,
@@ -58,8 +59,9 @@ dispositivo, verificada na leitura. Nenhum projeto GitHub é criado.
 - CWD omitido usa a home do usuário Runtime. Um CWD explícito não-padrão deve
   ser absoluto e existente. A raiz de estado e a identidade do Runtime nunca
   são inferidas do argumento enviado pelo cliente.
-- O CLI Owner faz o pré-voo do Full Access; somente a Platform pode efetivar
-  grants mediante OAuth e consentimento humano.
+- A ativação do computador pela Conta OrdaX é a única concessão humana para
+  terminal e processos no dispositivo. A Platform continua validando o grant
+  e a identidade em cada despacho.
 
 A disponibilização ao usuário final requer CI das duas PRs, Runtime instalado
 pelo mecanismo oficial, atualização do catálogo MCP no cliente e prova E2E
