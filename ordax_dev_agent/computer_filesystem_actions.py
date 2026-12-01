@@ -654,7 +654,7 @@ class ComputerFilesystemActions:
             "computer.launch_app",
             "computer.mouse_move",
             "computer.scroll",
-        ), "foreground_only", requires_explicit_user_consent=True)
+        ), "foreground_only")
         if "computer.type" in registered:
             execution_mode_definitions["computer.type"] = {
                 "mode": "background",
