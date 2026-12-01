@@ -13,7 +13,8 @@ from ordax_dev_agent.computer_filesystem_actions import (
     update_computer_access_policy,
 )
 from ordax_dev_agent.computer_activity import bind_product_execution_provenance
-from ordax_dev_agent.product_action_scope import COMPUTER_DEVICE_ACTIONS, DEVICE_BLENDER_ACTIONS
+from ordax_dev_agent.product_action_scope import (COMPUTER_DEVICE_ACTIONS, DEVICE_BLENDER_ACTIONS,
+    REPOSITORY_CATALOG_DEVICE_ACTIONS)
 from ordax_dev_agent.config import AgentConfig
 
 
@@ -81,7 +82,7 @@ class ComputerFullAccessTests(unittest.TestCase):
             space_id=None,
             grant_id="grant-full-device",
             action="computer.terminal_exec",
-            actions=COMPUTER_DEVICE_ACTIONS | DEVICE_BLENDER_ACTIONS,
+            actions=COMPUTER_DEVICE_ACTIONS | DEVICE_BLENDER_ACTIONS | REPOSITORY_CATALOG_DEVICE_ACTIONS,
         ):
             activated = effective_computer_access_policy(self.config)
             self.assertTrue(activated.enabled)
@@ -118,7 +119,7 @@ class ComputerFullAccessTests(unittest.TestCase):
             space_id=None,
             grant_id="grant-other-device",
             action="computer.terminal_exec",
-            actions=COMPUTER_DEVICE_ACTIONS | DEVICE_BLENDER_ACTIONS,
+            actions=COMPUTER_DEVICE_ACTIONS | DEVICE_BLENDER_ACTIONS | REPOSITORY_CATALOG_DEVICE_ACTIONS,
         ):
             other_device = effective_computer_access_policy(self.config)
             self.assertFalse(other_device.full_access)
@@ -145,7 +146,7 @@ class ComputerFullAccessTests(unittest.TestCase):
             space_id=None,
             grant_id="grant-native-full-device",
             action="computer.terminal_exec",
-            actions=COMPUTER_DEVICE_ACTIONS | DEVICE_BLENDER_ACTIONS,
+            actions=COMPUTER_DEVICE_ACTIONS | DEVICE_BLENDER_ACTIONS | REPOSITORY_CATALOG_DEVICE_ACTIONS,
         ):
             with patch.dict("os.environ", {
                 "ORDAX_COMPUTER_ACCESS_ENABLED": "0",
