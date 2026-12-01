@@ -36,7 +36,7 @@ DESKTOP_DEV_ACTIONS = (frozenset({
     "computer.transfer_abort", "computer.transfer_begin",
     "computer.transfer_chunk", "computer.transfer_commit",
     "computer.transfer_status",
-}) | COMPUTER_DEVICE_ACTIONS | DEVICE_BLENDER_ACTIONS | NATIVE_SURFACE_DEVICE_ACTIONS | NATIVE_INTELLIGENCE_DEVICE_ACTIONS | PROJECT_MCP_ACTIONS)
+}) | COMPUTER_DEVICE_ACTIONS | DEVICE_BLENDER_ACTIONS | REPOSITORY_CATALOG_DEVICE_ACTIONS | NATIVE_SURFACE_DEVICE_ACTIONS | NATIVE_INTELLIGENCE_DEVICE_ACTIONS | PROJECT_MCP_ACTIONS)
 _STATUS_HANDOFF_SCHEMA = "ordax.desktop-runtime-status-handoff/1"
 
 
