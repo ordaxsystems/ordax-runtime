@@ -47,7 +47,7 @@ class PersistentProcessActions:
 
         policy = effective_computer_access_policy(self.config)
         if not (policy.enabled and policy.full_access):
-            raise PermissionError("local_full_access_required")
+            raise PermissionError("account_device_activation_required")
         raw_device_id = str(self.config.device_id or "")
         try:
             device_id = str(uuid.UUID(raw_device_id))
