@@ -12,7 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-from .product_action_scope import COMPUTER_DEVICE_ACTIONS, DEVICE_BLENDER_ACTIONS
+from .product_action_scope import (COMPUTER_DEVICE_ACTIONS, DEVICE_BLENDER_ACTIONS,
+    REPOSITORY_CATALOG_DEVICE_ACTIONS)
 
 
 _ACTIVITY_SCHEMA = "ordax.computer-activity/1"
@@ -77,8 +78,8 @@ def has_full_computer_activation(device_id: str | None) -> bool:
         provenance is not None
         and provenance.device_id == device_id
         and provenance.action in (COMPUTER_DEVICE_ACTIONS | DEVICE_BLENDER_ACTIONS)
-        and COMPUTER_DEVICE_ACTIONS.issubset(provenance.actions)
-        and DEVICE_BLENDER_ACTIONS.issubset(provenance.actions)
+        and (COMPUTER_DEVICE_ACTIONS | DEVICE_BLENDER_ACTIONS
+            | REPOSITORY_CATALOG_DEVICE_ACTIONS).issubset(provenance.actions)
     )
 
 
