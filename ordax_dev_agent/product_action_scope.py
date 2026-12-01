@@ -53,6 +53,11 @@ COMPUTER_DEVICE_ACTIONS = frozenset(
         "computer.text_patch",
         "computer.text_read",
         "computer.text_write",
+        "computer.transfer_begin",
+        "computer.transfer_chunk",
+        "computer.transfer_status",
+        "computer.transfer_commit",
+        "computer.transfer_abort",
         "computer.type",
         "computer.windows",
     }
