@@ -16,11 +16,12 @@ import shutil
 import sys
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from .models import ActionResult
+from .computer_activity import has_full_computer_activation
 from .product_action_scope import DEVICE_BLENDER_ACTIONS
 from .product_update import installed_windows_product
 
@@ -305,6 +306,22 @@ def load_computer_access_policy(config) -> ComputerAccessPolicy:
     )
 
 
+def effective_computer_access_policy(config) -> ComputerAccessPolicy:
+    """Apply the Account activation only to the exact authenticated Product device dispatch."""
+    policy = load_computer_access_policy(config)
+    source = getattr(config, "computer_access_source", "windows-local")
+    if source == "native-unbound" or not has_full_computer_activation(config.device_id):
+        return policy
+    return replace(
+        policy,
+        enabled=True,
+        full_access=True,
+        full_filesystem=True,
+        allowed_roots=(),
+        allowed_applications=(),
+    )
+
+
 def _host_administrative_status() -> dict[str, Any]:
     """Observe the actual Windows process token, without requesting elevation."""
     if sys.platform != "win32":
@@ -505,7 +522,7 @@ def _readable_installed_product_manifest(
 
 class ComputerFilesystemActions:
     def _computer_access_policy(self) -> ComputerAccessPolicy:
-        return load_computer_access_policy(self.config)
+        return effective_computer_access_policy(self.config)
 
     def _computer_path(
         self,
