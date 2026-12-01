@@ -557,16 +557,15 @@ class DeveloperActions:
     def computer_terminal_exec(self, payload: dict[str, Any]) -> ActionResult:
         """Device-scoped native terminal; never invent a project or GitHub grant.
 
-        Requires the local Owner Full Access switch and the *separate* remote
-        computer.terminal_exec grant. Execution reuses the same bounded process
-        runner, argument validator and audit trail as project terminal.exec.
+        Requires the complete Account-authorized computer grant. Project
+        terminal.exec remains independently bound to its registered project.
         """
-        from .computer_filesystem_actions import load_computer_access_policy
+        from .computer_filesystem_actions import effective_computer_access_policy
 
-        policy = load_computer_access_policy(self.config)
+        policy = effective_computer_access_policy(self.config)
         if not (policy.enabled and policy.full_access):
-            return ActionResult(False, "device terminal requires local Owner Full Access",
-                                {"error_code": "local_full_access_required"})
+            return ActionResult(False, "computer terminal requires an active Account device grant",
+                                {"error_code": "account_device_activation_required"})
         cwd_raw = payload.get("cwd")
         if cwd_raw is None:
             cwd = Path.home().resolve()

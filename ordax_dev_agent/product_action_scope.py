@@ -23,6 +23,7 @@ NATIVE_SURFACE_DEVICE_ACTIONS = frozenset({
 COMPUTER_DEVICE_ACTIONS = frozenset(
     {
         "computer.access_status",
+        "computer.activity_status",
         "computer.active_window",
         "computer.click",
         "computer.clipboard_read",
@@ -53,6 +54,11 @@ COMPUTER_DEVICE_ACTIONS = frozenset(
         "computer.text_patch",
         "computer.text_read",
         "computer.text_write",
+        "computer.transfer_begin",
+        "computer.transfer_chunk",
+        "computer.transfer_status",
+        "computer.transfer_commit",
+        "computer.transfer_abort",
         "computer.type",
         "computer.windows",
     }
@@ -107,6 +113,9 @@ PROJECT_MCP_ACTIONS = frozenset({
     "artifact.local_service_preview",
 })
 
+# Repository discovery is a read-only view of this activated device, not a project grant.
+REPOSITORY_CATALOG_DEVICE_ACTIONS = frozenset({"workspace.repository_catalog"})
+
 # Physical USB actions are device-scoped observations, not projects or writes.
 USB_MEDIA_DEVICE_ACTIONS = frozenset({"usb.list", "usb.inspect"})
 
@@ -115,6 +124,7 @@ DEVICE_SCOPED_ACTIONS = frozenset({
     *DEVICE_BLENDER_ACTIONS,
     "forge.app_read",
     *COMPUTER_DEVICE_ACTIONS,
+    *REPOSITORY_CATALOG_DEVICE_ACTIONS,
     *APP_INTELLIGENCE_DEVICE_ACTIONS,
     *NATIVE_SURFACE_DEVICE_ACTIONS,
     *NATIVE_INTELLIGENCE_DEVICE_ACTIONS,

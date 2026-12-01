@@ -6,12 +6,12 @@ Computer Control is a typed capability of ORDAX Runtime. It can provide broad re
 
 A remote action is executable only when every required boundary agrees:
 
-1. the authenticated ORDAX account can reach the device;
-2. an active Product grant includes the project and typed action;
-3. the local Runtime policy allows Computer Control;
+1. the authenticated ORDAX account owns the exact activated device;
+2. the live Product grant for that device contains the exact typed action;
+3. the attested Runtime dispatch matches that device and the complete `full-computer-control` capability set when broad local access is required;
 4. the action-specific validator accepts the typed payload.
 
-A remote grant never changes local computer policy. Local policy never creates a remote grant.
+For a remote MCP dispatch, the Account activation is the only user-facing Computer Control permission. The Runtime derives broad path/application access from the validated full-device grant only while that exact dispatch is running. Local-only operations continue to use the local policy. A local setting cannot create a remote grant.
 
 ## Local policy SSOT
 
@@ -37,7 +37,7 @@ Existing installations that do not yet contain `full_access` are interpreted as 
 
 ## Owner modes
 
-The Windows host exposes two principal owner choices:
+The Windows host retains a local policy only for local-only Runtime operations:
 
 ### Bounded
 
@@ -60,7 +60,7 @@ In this mode:
 - the normal typed Computer Control gateway, action validation, remote identity/grants and receipt/audit path remain in force;
 - Windows/UAC remains the final platform boundary. Full Access does not bypass elevation, protected resources, another user/session or permissions the Runtime process does not possess.
 
-A remote MCP/AI client cannot enable, disable or widen Full Access. Only a local owner surface or a managed deployment policy can do that.
+The local `computer_access` values remain a fallback for local-only Runtime operations and legacy local development workflows. They are not a second prompt or approval gate for a remote action already authorized by the Account full-computer activation.
 
 ## Managed deployment overrides
 
@@ -125,7 +125,7 @@ Remote Computer Control actions continue through Product MCP, Cloudflare authori
 
 ## Princípio de acesso do proprietário
 
-O acesso remoto é autorizado pela **Conta OrdaX, cliente OAuth exato e dispositivo vinculado**, combinado com a escolha **local** do proprietário. O modo `full_access=true` libera as listas locais de pastas e aplicativos para as ações tipadas já disponibilizadas pelo Runtime, respeitando as permissões da sessão Windows. Não cria acesso a computadores de outros usuários e não concede novas capacidades por texto de prompt.
+O acesso remoto é autorizado por uma única ativação explícita na **Conta OrdaX** para o dispositivo vinculado. O grant `full-computer-control` reúne as ações tipadas de computador, terminal, processos, arquivos, clipboard e Blender do dispositivo. A execução usa as permissões reais da sessão Windows; não eleva UAC nem concede privilégios de administrador. Não cria acesso a computadores de outros usuários e não concede novas capacidades por texto de prompt.
 
 O Runtime preserva a integridade de seus próprios arquivos de estado e de execução, que devem ser modificados somente pelas superfícies oficiais de configuração e atualização. Não há classificação automática confiável de arquivos pessoais por nome ou extensão: o proprietário deve considerar que Full Access pode alcançar também conteúdos privados armazenados no computador. Autorizar acesso integral tem efeito amplo, inclusive sobre o material sensível legível pelo processo, e **avisos do GPT/Grok não substituem a autorização da Conta OrdaX nem o controle de destino**. Nenhum provedor externo recebe dados automaticamente apenas por estar conectado; as ferramentas acionadas continuam seguindo seu fluxo de autorização, resultado e auditoria.
 

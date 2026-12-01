@@ -96,7 +96,7 @@ $ownerGuiHelp = @(& $privatePython -m ordax_dev_agent.owner_device_connect_gui -
 if ($LASTEXITCODE -ne 0 -or (($ownerGuiHelp -join " ") -notmatch '--selecionar-sessao')) {
   throw "Canonical Owner session device selection UI missing"
 }
-& $privatePython -c "from ordax_dev_agent.desktop_host_main import DESKTOP_OS_ACTIONS; from ordax_dev_agent.product_action_scope import NATIVE_SURFACE_DEVICE_ACTIONS; assert DESKTOP_OS_ACTIONS == frozenset({'agent.status', 'computer.access_status'}) | NATIVE_SURFACE_DEVICE_ACTIONS; assert NATIVE_SURFACE_DEVICE_ACTIONS == frozenset({'ordax.surface.open', 'ordax.surface.status'})"
+& $privatePython -c "from ordax_dev_agent.desktop_host_main import DESKTOP_OS_ACTIONS, DESKTOP_DEV_ACTIONS; from ordax_dev_agent.product_action_scope import COMPUTER_DEVICE_ACTIONS, NATIVE_SURFACE_DEVICE_ACTIONS; assert DESKTOP_OS_ACTIONS == frozenset({'agent.status', 'computer.access_status'}) | COMPUTER_DEVICE_ACTIONS | NATIVE_SURFACE_DEVICE_ACTIONS; assert DESKTOP_DEV_ACTIONS == DESKTOP_OS_ACTIONS; assert NATIVE_SURFACE_DEVICE_ACTIONS == frozenset({'ordax.surface.open', 'ordax.surface.status'})"
 if ($LASTEXITCODE -ne 0) { throw "OrdaX Desktop host action scope missing from canonical runtime package" }
 & $privatePython -c "import importlib.metadata as m; assert m.version('ordax-runtime') == '$packageVersion'"
 if ($LASTEXITCODE -ne 0) { throw "Private Runtime version mismatch" }

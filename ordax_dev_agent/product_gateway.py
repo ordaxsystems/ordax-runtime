@@ -282,6 +282,12 @@ PRODUCT_READ_ONLY_ACTIONS: dict[str, ProductActionSpec] = {
         allowed_fields=frozenset(),
         project_required=False,
     ),
+    "computer.activity_status": ProductActionSpec(
+        name="computer.activity_status",
+        local_action="computer.activity_status",
+        allowed_fields=frozenset(),
+        project_required=False,
+    ),
     "computer.file_stat": ProductActionSpec(
         name="computer.file_stat",
         local_action="computer.file_stat",
@@ -1170,6 +1176,8 @@ class ProductActionGateway:
                 device_id=context.device_id,
                 space_id=context.space_id,
                 grant_id=grant.grant_id,
+                action=action,
+                actions=grant.actions,
             ):
                 local_result = self.executor.execute(spec.local_action, body)
             result = _sanitize_product_result(

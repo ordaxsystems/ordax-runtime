@@ -8,6 +8,8 @@ from pathlib import Path
 
 from ordax_dev_agent.actions import ActionRegistry
 from ordax_dev_agent.config import AgentConfig
+from ordax_dev_agent.computer_activity import bind_product_execution_provenance
+from ordax_dev_agent.product_action_scope import (COMPUTER_DEVICE_ACTIONS, DEVICE_BLENDER_ACTIONS, REPOSITORY_CATALOG_DEVICE_ACTIONS)
 from ordax_dev_agent.computer_filesystem_actions import (
     computer_access_management_status, update_computer_access_policy,
 )
@@ -32,9 +34,21 @@ class ComputerRuntimeIntegrityTests(unittest.TestCase):
             agent_repo_path=self.source, hordax_path=self.root / "hordax",
             bridge_path=self.source, workspace_root=self.root,
             projects={}, default_project="missing",
+            device_id="22222222-2222-4222-8222-222222222222",
+            protected_roots=(self.source,),
         )
         self.policy()
         self.registry = ActionRegistry(self.config)
+        original_execute = self.registry.execute
+        def execute(action, payload):
+            with bind_product_execution_provenance(
+                request_id="integrity-test-" + action, subject_id="test-owner",
+                device_id=self.config.device_id, space_id=None, grant_id="test-full-grant",
+                action=action,
+                actions=COMPUTER_DEVICE_ACTIONS | DEVICE_BLENDER_ACTIONS | REPOSITORY_CATALOG_DEVICE_ACTIONS,
+            ):
+                return original_execute(action, payload)
+        self.registry.execute = execute
 
     def policy(self, *, full_access=False, full_filesystem=False):
         self.settings.write_text(json.dumps({"computer_access": {
@@ -112,8 +126,8 @@ class ComputerRuntimeIntegrityTests(unittest.TestCase):
         self.assertTrue(result.ok, result.summary)
         self.assertEqual("ação", target.read_text(encoding="utf-8"))
         status = computer_access_management_status(self.config)
-        updated = update_computer_access_policy(self.config, {"full_access": True, "expected_revision": status["revision"]})
-        self.assertTrue(updated["full_access"])
+        with self.assertRaises(PermissionError):
+            update_computer_access_policy(self.config, {"full_access": True})
 
     def test_move_remove_enforce_sha_before_any_change(self):
         self.policy(full_access=True)

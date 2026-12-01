@@ -21,7 +21,7 @@ class DeviceTerminalExecTests(unittest.TestCase):
     def setUp(self):
         self.actions = Harness()
         self.full = patch(
-            "ordax_dev_agent.computer_filesystem_actions.load_computer_access_policy",
+            "ordax_dev_agent.computer_filesystem_actions.effective_computer_access_policy",
             return_value=SimpleNamespace(enabled=True, full_access=True),
         )
         self.full.start()
@@ -60,14 +60,14 @@ class DeviceTerminalExecTests(unittest.TestCase):
                 self.assertTrue(result.ok)
                 self.assertEqual(runner.call_args.kwargs["timeout"], expected)
 
-    def test_local_owner_policy_fails_closed(self):
+    def test_terminal_requires_account_device_activation(self):
         with patch(
-            "ordax_dev_agent.computer_filesystem_actions.load_computer_access_policy",
+            "ordax_dev_agent.computer_filesystem_actions.effective_computer_access_policy",
             return_value=SimpleNamespace(enabled=True, full_access=False),
         ), patch("ordax_dev_agent.developer_actions._run") as runner:
             result = self.actions.computer_terminal_exec({"argv": ["echo", "NEVER"]})
             self.assertFalse(result.ok)
-            self.assertEqual(result.data["error_code"], "local_full_access_required")
+            self.assertEqual(result.data["error_code"], "account_device_activation_required")
             runner.assert_not_called()
 
     def test_reject_relative_cwd_before_exec(self):

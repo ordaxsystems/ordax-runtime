@@ -19,6 +19,8 @@ from ordax_dev_agent.main import run, _start_local_watchdog, _wait_for_native_ac
 from ordax_dev_agent.models import AgentJob
 from ordax_dev_agent.models import ActionResult
 from ordax_dev_agent.actions import ActionRegistry, COMPUTER_GRAPHICAL_ACTIONS
+from ordax_dev_agent.computer_activity import bind_product_execution_provenance
+from ordax_dev_agent.product_action_scope import COMPUTER_DEVICE_ACTIONS, DEVICE_BLENDER_ACTIONS, REPOSITORY_CATALOG_DEVICE_ACTIONS
 
 
 DEVICE = "22222222-2222-4222-8222-222222222222"
@@ -444,7 +446,13 @@ class NativeRuntimeCompositionTests(unittest.TestCase):
                 "allowed_roots": [str(self.workspace)],
             },
         }))
-        self.assertTrue(registry.execute("computer.screen_info", {}).ok)
+        with bind_product_execution_provenance(
+            request_id="native-graphics-test", subject_id="test-owner",
+            device_id=self.config.device_id, space_id=None, grant_id="account-full-computer",
+            action="computer.screen_info",
+            actions=COMPUTER_DEVICE_ACTIONS | DEVICE_BLENDER_ACTIONS | REPOSITORY_CATALOG_DEVICE_ACTIONS,
+        ):
+            self.assertTrue(registry.execute("computer.screen_info", {}).ok)
         handler.assert_called_once_with({})
         self.assertFalse(registry.execute("computer.click", {"x": 1, "y": 1}).ok)
         for adapter in ({"computer.text_write": handler}, {"computer.screen_info": None}):
@@ -594,9 +602,9 @@ class NativeRuntimeCompositionTests(unittest.TestCase):
         plane.recover_pending_reports.assert_called_once_with()
         plane.close.assert_called_once_with()
 
-    def test_existing_loop_executes_native_file_action_and_respects_policy(self):
-        # Real registry, filesystem action and local policy; transport is isolated.
-        # This is source integration evidence, not a credentialled device E2E.
+    def test_legacy_native_job_loop_cannot_bypass_account_computer_activation(self):
+        # The legacy local job loop carries no verified Product grant provenance.
+        # A local settings file must not turn it into a computer-control bypass.
         for enabled in (True, False):
             with self.subTest(enabled=enabled):
                 path = self.workspace / ("allowed.txt" if enabled else "denied.txt")

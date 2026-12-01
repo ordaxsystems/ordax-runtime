@@ -17,24 +17,21 @@ from uuid import UUID
 from .config import AgentConfig
 from .desktop_project_binding import read_desktop_project_links
 from .main import run
-from .product_action_scope import COMPUTER_DEVICE_ACTIONS, DEVICE_BLENDER_ACTIONS, NATIVE_SURFACE_DEVICE_ACTIONS, NATIVE_INTELLIGENCE_DEVICE_ACTIONS, PROJECT_MCP_ACTIONS
+from .product_action_scope import (COMPUTER_DEVICE_ACTIONS, DEVICE_BLENDER_ACTIONS,
+    REPOSITORY_CATALOG_DEVICE_ACTIONS, NATIVE_SURFACE_DEVICE_ACTIONS,
+    NATIVE_INTELLIGENCE_DEVICE_ACTIONS, PROJECT_MCP_ACTIONS)
 
-# Minimal Native Product authority: observation is read-only; app opening
-# requires an independent Platform Owner grant and a real Surface receipt.
-# computer.access_status reads the local policy only; it does NOT enable it.
-# Project actions require verified native Catalog links and Platform grants; no unscoped Windows
-# filesystem, terminal, GUI control or host adapter is delegated.
-DESKTOP_OS_ACTIONS = frozenset({"agent.status", "computer.access_status"}) | NATIVE_SURFACE_DEVICE_ACTIONS
-# One ActionRegistry/Computer Control implementation for Windows and Desktop.
-# Product's canonical device-action catalog supplies all normal computer
-# operations; the transfer/owner-observation methods already belong to that
-# registry and are admitted by the same executor. No copied adapter or MCP.
-DESKTOP_DEV_ACTIONS = (frozenset({
-    "agent.status", "computer.activity_status",
-    "computer.transfer_abort", "computer.transfer_begin",
-    "computer.transfer_chunk", "computer.transfer_commit",
-    "computer.transfer_status",
-}) | COMPUTER_DEVICE_ACTIONS | DEVICE_BLENDER_ACTIONS | NATIVE_SURFACE_DEVICE_ACTIONS | NATIVE_INTELLIGENCE_DEVICE_ACTIONS | PROJECT_MCP_ACTIONS)
+# Stable and DEV Desktop expose the same canonical computer tools. The live
+# Account full-computer grant gates every computer dispatch; before activation
+# the Platform refuses execution. Project and intelligence actions stay separate.
+DESKTOP_OS_ACTIONS = (
+    frozenset({"agent.status", "computer.access_status"})
+    | COMPUTER_DEVICE_ACTIONS
+    | NATIVE_SURFACE_DEVICE_ACTIONS
+)
+# DEV and Stable use the same device-wide Computer Control action catalog.
+# Project capabilities remain on their own verified project dispatch path.
+DESKTOP_DEV_ACTIONS = DESKTOP_OS_ACTIONS
 _STATUS_HANDOFF_SCHEMA = "ordax.desktop-runtime-status-handoff/1"
 
 
@@ -128,16 +125,15 @@ def main() -> int:
                      workspace_root=user_data / "Files",
                      hordax_path=user_data / "Files",
                      bridge_path=user_data / "native-state" / "product-runtime",
-                     protected_roots=tuple(config.protected_roots) + (user_data / "native-state",),
-                     computer_access_source="native-windows-dev" if dev_computer
-                         else "native-unbound")
+                     protected_roots=tuple(config.protected_roots),
+                     computer_access_source="native-desktop")
     # This is intentionally NOT native_main: its Linux/USB identity and
     # connector policy belong to the OS's native-disk/USB Supervisor.
     handoff_path, publish_status = _desktop_status_handoff(canonical)
     try:
         return run(
             scoped,
-            computer_adapter=None if dev_computer else {},
+            computer_adapter=None,
             allowed_action_names=DESKTOP_DEV_ACTIONS if dev_computer else DESKTOP_OS_ACTIONS,
             status_port=0,
             project_binding_provider=read_desktop_project_links,

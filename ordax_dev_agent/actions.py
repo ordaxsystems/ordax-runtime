@@ -33,7 +33,7 @@ from .preview_actions import PreviewActions
 from .browser_session_actions import BrowserSessionActions
 from .computer_control_actions import ComputerControlActions
 from .computer_parity_actions import ComputerParityActions
-from .computer_filesystem_actions import ComputerFilesystemActions, load_computer_access_policy
+from .computer_filesystem_actions import ComputerFilesystemActions, effective_computer_access_policy
 from .computer_transfer_actions import ComputerTransferActions
 from .computer_activity import ComputerActivityTracker
 from .usb_media_actions import USBMediaActions
@@ -543,13 +543,14 @@ class ActionRegistry(
             # generic Computer Control registry or its adapter grants.
             self._actions["ordax.surface.status"] = desktop_surface_status
             self._actions["ordax.surface.open"] = desktop_surface_open
-        elif config.computer_access_source == "native-windows-dev":
-            # The Owner/Development Windows host has working computer adapters
-            # in THIS canonical registry. Add only the OS-native Surface actions
-            # without replacing or shadowing any Windows handler.
+        elif config.computer_access_source in {"native-windows-dev", "native-desktop"}:
+            # OrdaX Desktop uses the same canonical Windows computer handlers.
+            # Stable and DEV differ only in separately granted app/project
+            # capabilities; they never differ in base computer authorization.
             self._actions["ordax.surface.status"] = desktop_surface_status
             self._actions["ordax.surface.open"] = desktop_surface_open
-            self._actions["ordax.intelligence.respond"] = desktop_intelligence_respond
+            if config.computer_access_source == "native-windows-dev":
+                self._actions["ordax.intelligence.respond"] = desktop_intelligence_respond
         # The Desktop-hosted OrdaX OS is a distinct Product Device context,
         # not an implicit Windows host administrator. A trusted host passes
         # the exact allowed actions, never an allowlist from remote requests.
@@ -634,11 +635,12 @@ class ActionRegistry(
         # owner status actions remain available so disabled or invalid devices are diagnosable.
         if action.startswith("computer.") and action not in _COMPUTER_OWNER_STATUS_ACTIONS:
             try:
-                policy = load_computer_access_policy(self.config)
+                policy = effective_computer_access_policy(self.config)
             except (ValueError, OSError) as error:
                 return ActionResult(False, f"computer access policy is invalid: {error}")
             if not policy.enabled:
-                return ActionResult(False, "computer access is disabled by local ORDAX policy")
+                return ActionResult(False, "computer access requires an active Account device grant",
+                                    {"error_code": "account_device_activation_required"})
         if action in _NONBLOCKING_OBSERVATION_ACTIONS:
             try:
                 return self._execute_handler(action, handler, payload)

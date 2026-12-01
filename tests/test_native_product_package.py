@@ -12,6 +12,9 @@ import unittest
 from unittest.mock import Mock, patch
 
 from ordax_dev_agent.native_main import (acquire_native_product_instance_lock, identity_store, main, native_config, os_graphical_adapter, self_test)
+from ordax_dev_agent.computer_activity import bind_product_execution_provenance
+from ordax_dev_agent.product_action_scope import (COMPUTER_DEVICE_ACTIONS, DEVICE_BLENDER_ACTIONS,
+    REPOSITORY_CATALOG_DEVICE_ACTIONS)
 from ordax_dev_agent.process_environment import external_process_environment
 
 
@@ -196,9 +199,17 @@ with tempfile.TemporaryDirectory() as temporary:
                 "computer_access": {"enabled": True, "allowed_roots": [str(root)]},
             }))
             registry = ActionRegistry(config, computer_adapter=handlers)
-            self.assertEqual(
-                registry.execute("computer.screen_info", {}).data["width"], 1920,
-            )
+            with bind_product_execution_provenance(
+                request_id="native-graphics-account-activation",
+                subject_id="native-test-owner",
+                device_id=config.device_id,
+                space_id=None,
+                grant_id="native-test-full-computer",
+                action="computer.screen_info",
+                actions=COMPUTER_DEVICE_ACTIONS | DEVICE_BLENDER_ACTIONS | REPOSITORY_CATALOG_DEVICE_ACTIONS,
+            ):
+                screen = registry.execute("computer.screen_info", {})
+            self.assertEqual(screen.data["width"], 1920)
             self.assertFalse(registry.execute("computer.click", {"x": 1, "y": 1}).ok)
             source.chmod(0o666)
             with self.assertRaisesRegex(ValueError, "unsafe"):

@@ -12,6 +12,8 @@ from unittest.mock import patch
 
 from ordax_dev_agent.actions import ActionRegistry
 from ordax_dev_agent.config import AgentConfig
+from ordax_dev_agent.computer_activity import bind_product_execution_provenance
+from ordax_dev_agent.product_action_scope import (COMPUTER_DEVICE_ACTIONS, DEVICE_BLENDER_ACTIONS, REPOSITORY_CATALOG_DEVICE_ACTIONS)
 
 
 class ComputerProcessActionsTests(unittest.TestCase):
@@ -31,13 +33,29 @@ class ComputerProcessActionsTests(unittest.TestCase):
                 bridge_path=root / "bridge",
                 projects={"demo": {"path": str(project), "apps": []}},
                 default_project="demo",
+                device_id="24630b00-e9c0-4d93-b38a-2367048cd9d1",
             )
         )
+        self._activate_registry(self.registry)
+
+    def _activate_registry(self, registry):
+        original = registry.execute
+        def execute(action, payload):
+            with bind_product_execution_provenance(
+                request_id="process-test-" + action, subject_id="test-owner",
+                device_id=registry.config.device_id, space_id=None, grant_id="test-full-grant",
+                action=action,
+                actions=COMPUTER_DEVICE_ACTIONS | DEVICE_BLENDER_ACTIONS | REPOSITORY_CATALOG_DEVICE_ACTIONS,
+            ):
+                return original(action, payload)
+        registry.execute = execute
 
     def _device_registry(self):
-        return ActionRegistry(replace(
+        registry = ActionRegistry(replace(
             self.registry.config, device_id="24630b00-e9c0-4d93-b38a-2367048cd9d1",
         ))
+        self._activate_registry(registry)
+        return registry
 
     def test_device_process_namespace_is_separate_and_owner_scoped(self):
         registry = self._device_registry()
