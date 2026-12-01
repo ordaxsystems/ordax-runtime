@@ -24,19 +24,14 @@ from .product_action_scope import (COMPUTER_DEVICE_ACTIONS, DEVICE_BLENDER_ACTIO
 # Stable and DEV Desktop expose the same canonical computer tools. The live
 # Account full-computer grant gates every computer dispatch; before activation
 # the Platform refuses execution. Project and intelligence actions stay separate.
-DESKTOP_OS_ACTIONS = (frozenset({"agent.status", "computer.access_status"})
-    | COMPUTER_DEVICE_ACTIONS | DEVICE_BLENDER_ACTIONS
-    | REPOSITORY_CATALOG_DEVICE_ACTIONS | NATIVE_SURFACE_DEVICE_ACTIONS)
-# One ActionRegistry/Computer Control implementation for Windows and Desktop.
-# Product's canonical device-action catalog supplies all normal computer
-# operations; the transfer/owner-observation methods already belong to that
-# registry and are admitted by the same executor. No copied adapter or MCP.
-DESKTOP_DEV_ACTIONS = (frozenset({
-    "agent.status", "computer.activity_status",
-    "computer.transfer_abort", "computer.transfer_begin",
-    "computer.transfer_chunk", "computer.transfer_commit",
-    "computer.transfer_status",
-}) | COMPUTER_DEVICE_ACTIONS | DEVICE_BLENDER_ACTIONS | REPOSITORY_CATALOG_DEVICE_ACTIONS | NATIVE_SURFACE_DEVICE_ACTIONS | NATIVE_INTELLIGENCE_DEVICE_ACTIONS | PROJECT_MCP_ACTIONS)
+DESKTOP_OS_ACTIONS = (
+    frozenset({"agent.status", "computer.access_status"})
+    | COMPUTER_DEVICE_ACTIONS
+    | NATIVE_SURFACE_DEVICE_ACTIONS
+)
+# DEV and Stable use the same device-wide Computer Control action catalog.
+# Project capabilities remain on their own verified project dispatch path.
+DESKTOP_DEV_ACTIONS = DESKTOP_OS_ACTIONS
 _STATUS_HANDOFF_SCHEMA = "ordax.desktop-runtime-status-handoff/1"
 
 
