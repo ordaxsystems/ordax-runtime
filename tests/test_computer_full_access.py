@@ -134,11 +134,47 @@ class ComputerFullAccessTests(unittest.TestCase):
             space_id=None,
             grant_id="grant-other-device",
             action="computer.terminal_exec",
-            actions=COMPUTER_DEVICE_ACTIONS,
+            actions=COMPUTER_DEVICE_ACTIONS | DEVICE_BLENDER_ACTIONS,
         ):
             other_device = effective_computer_access_policy(self.config)
             self.assertFalse(other_device.full_access)
             self.assertFalse(_path_allowed(self.outside.resolve(), other_device))
+
+    def test_native_desktop_uses_account_grant_not_local_settings_or_environment(self) -> None:
+        from dataclasses import replace
+        from unittest.mock import patch
+
+        native = replace(self.config, computer_access_source="native-desktop")
+        with patch.dict("os.environ", {
+            "ORDAX_COMPUTER_ACCESS_ENABLED": "1",
+            "ORDAX_COMPUTER_FULL_ACCESS": "1",
+            "ORDAX_COMPUTER_FULL_FILESYSTEM": "1",
+        }, clear=False):
+            inactive = effective_computer_access_policy(native)
+        self.assertFalse(inactive.enabled)
+        self.assertFalse(inactive.full_access)
+        self.assertFalse(_path_allowed(self.outside.resolve(), inactive))
+
+        with bind_product_execution_provenance(
+            request_id="req-native-account-activation",
+            subject_id="user:test",
+            device_id="computer-activation-test",
+            space_id=None,
+            grant_id="grant-native-full-device",
+            action="computer.terminal_exec",
+            actions=COMPUTER_DEVICE_ACTIONS | DEVICE_BLENDER_ACTIONS,
+        ):
+            with patch.dict("os.environ", {
+                "ORDAX_COMPUTER_ACCESS_ENABLED": "0",
+                "ORDAX_COMPUTER_FULL_ACCESS": "0",
+                "ORDAX_COMPUTER_FULL_FILESYSTEM": "0",
+            }, clear=False):
+                activated = effective_computer_access_policy(native)
+        self.assertTrue(activated.enabled)
+        self.assertTrue(activated.full_access)
+        self.assertTrue(activated.full_filesystem)
+        self.assertTrue(_path_allowed(self.outside.resolve(), activated))
+        self.assertFalse(_path_allowed(self.state.resolve(), activated))
 
     def test_returning_to_bounded_mode_restores_both_allowlists(self) -> None:
         self._update(full_access=True, allowed_roots=[], allowed_applications=[])
