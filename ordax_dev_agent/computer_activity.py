@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
+from .product_action_scope import COMPUTER_DEVICE_ACTIONS
+
 
 _ACTIVITY_SCHEMA = "ordax.computer-activity/1"
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
@@ -26,6 +28,8 @@ class ProductExecutionProvenance:
     device_id: str
     space_id: str | None
     grant_id: str
+    action: str
+    actions: frozenset[str]
 
 
 _PRODUCT_EXECUTION_PROVENANCE: ContextVar[ProductExecutionProvenance | None] = ContextVar(
@@ -42,6 +46,8 @@ def bind_product_execution_provenance(
     device_id: str,
     space_id: str | None,
     grant_id: str,
+    action: str,
+    actions: frozenset[str],
 ) -> Iterator[None]:
     """Bind verified Product provenance for the synchronous local dispatch only."""
 
@@ -52,12 +58,27 @@ def bind_product_execution_provenance(
             device_id=device_id,
             space_id=space_id,
             grant_id=grant_id,
+            action=action,
+            actions=frozenset(actions),
         )
     )
     try:
         yield
     finally:
         _PRODUCT_EXECUTION_PROVENANCE.reset(token)
+
+
+def has_full_computer_activation(device_id: str | None) -> bool:
+    """Return true only inside an authenticated dispatch carrying the complete device grant."""
+    if not isinstance(device_id, str) or not device_id:
+        return False
+    provenance = _PRODUCT_EXECUTION_PROVENANCE.get()
+    return bool(
+        provenance is not None
+        and provenance.device_id == device_id
+        and provenance.action in COMPUTER_DEVICE_ACTIONS
+        and COMPUTER_DEVICE_ACTIONS.issubset(provenance.actions)
+    )
 
 
 def _windows_process_identity(pid: int) -> str | None:
