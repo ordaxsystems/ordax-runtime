@@ -116,7 +116,7 @@ def effective_computer_access_policy(config) -> ComputerAccessPolicy:
     """Derive broad access only from the live, attested Account grant for this exact device."""
     policy = load_computer_access_policy(config)
     source = getattr(config, "computer_access_source", "windows-local")
-    if source == "native-unbound" or not has_full_computer_activation(getattr(config, "device_id", None)):
+    if not has_full_computer_activation(getattr(config, "device_id", None)):
         return policy
     return replace(
         policy,
