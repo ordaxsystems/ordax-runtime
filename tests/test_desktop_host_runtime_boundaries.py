@@ -46,7 +46,7 @@ class DesktopOsRuntimeBoundaryTests(unittest.TestCase):
                          | REPOSITORY_CATALOG_DEVICE_ACTIONS | NATIVE_SURFACE_DEVICE_ACTIONS)
         self.assertEqual(NATIVE_SURFACE_DEVICE_ACTIONS,
                          frozenset({"ordax.surface.status", "ordax.surface.open"}))
-    def test_only_explicit_os_readonly_capabilities_are_advertised(self):
+    def test_unbound_native_host_advertises_only_implemented_readonly_capabilities(self):
         unbound_actions = frozenset({"agent.status", "computer.access_status"}) | NATIVE_SURFACE_DEVICE_ACTIONS
         registry = ActionRegistry(replace(self.config, computer_access_source="native-unbound"), computer_adapter={},
                                   allowed_action_names=unbound_actions)
@@ -228,7 +228,8 @@ class DesktopOsRuntimeBoundaryTests(unittest.TestCase):
             capabilities = status.data["runtime_capabilities"]
             self.assertIn("computer.access_status", capabilities["implemented_actions"])
             self.assertGreater(capabilities["implemented_action_count"], 1)
-            self.assertEqual(capabilities["device_terminal_process_actions"], [])
+            self.assertIn("computer.terminal_exec", capabilities["device_terminal_process_actions"])
+            self.assertIn("computer.process_start", capabilities["device_terminal_process_actions"])
             self.assertFalse(capabilities["remote_routing_evaluated"])
             from ordax_dev_agent.computer_filesystem_actions import update_computer_access_policy
             with self.assertRaises(PermissionError):
