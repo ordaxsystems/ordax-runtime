@@ -4,14 +4,11 @@ Computer Control is a typed capability of ORDAX Runtime. It can provide broad re
 
 ## Authority model
 
-A remote action is executable only when every required boundary agrees:
+A remote Product MCP device action is executable when the Platform authenticates the connected OAuth client, confirms the account-owned device is active/online, resolves the exact device destination and capability, and commits its audit/queue receipt. The Runtime then validates the typed payload and dispatch provenance.
 
-1. the authenticated ORDAX account can reach the device;
-2. an active Product grant includes the project and typed action;
-3. the local Runtime policy allows Computer Control;
-4. the action-specific validator accepts the typed payload.
+For device-wide `computer.*` actions, the active Product connection is the computer-access authority. There is no second Full Access toggle, Owner Dev profile, or separate grant per computer tool. The Runtime applies this connection only during the authenticated dispatch for its own exact `device_id`, and only when the request has no project/Space scope.
 
-A remote grant never changes local computer policy. Local policy never creates a remote grant.
+Project-scoped operations such as `terminal.exec`, `process.*`, and project browser/workspace access retain their own canonical project binding and project grants. Local-only Computer Control continues to use the local policy below. An online status alone never authorizes a different account, device, project, or unauthenticated caller.
 
 ## Local policy SSOT
 
@@ -35,9 +32,9 @@ Example:
 
 Existing installations that do not yet contain `full_access` are interpreted as `false`.
 
-## Owner modes
+## Local-only modes
 
-The Windows host exposes two principal owner choices:
+These settings govern local Computer Control invocations and remain useful for bounded local operation. They are not a second permission gate for an authenticated, device-wide Product MCP dispatch:
 
 ### Bounded
 
@@ -60,7 +57,7 @@ In this mode:
 - the normal typed Computer Control gateway, action validation, remote identity/grants and receipt/audit path remain in force;
 - Windows/UAC remains the final platform boundary. Full Access does not bypass elevation, protected resources, another user/session or permissions the Runtime process does not possess.
 
-A remote MCP/AI client cannot enable, disable or widen Full Access. Only a local owner surface or a managed deployment policy can do that.
+A remote MCP/AI client cannot edit or persist local settings. However, the authenticated Product Gateway may supply a temporary, unforgeable device-dispatch context after Platform verification. For the exact online device and no project scope, the Runtime applies the device-wide connected-computer policy for that dispatch without writing `full_access` to local settings. Local-only invocations continue to respect these settings.
 
 ## Managed deployment overrides
 
@@ -74,18 +71,9 @@ Environment overrides exist for managed deployments:
 
 On Windows, path-list environment values use the platform path separator (`;`). Invalid policy fails closed. Environment-managed fields are exposed as managed in Studio and are not overwritten by local UI saves.
 
-## Owner-local Studio controls
+## Studio surface
 
-ORDAX Studio exposes **Acesso ao computador** as a local owner surface for the same `computer_access` SSOT. The UI can:
-
-- enable/disable Computer Control;
-- explicitly approve/revoke Full Access;
-- optionally enable filesystem-wide access while still keeping an app allowlist;
-- maintain bounded-mode roots/applications.
-
-Enabling Full Access requires a local confirmation explaining that an authorized remote ORDAX client may broadly read/write files, inspect/control windows, use mouse/keyboard/clipboard, inspect processes and launch supported applications.
-
-The editor is deliberately **not** a Product MCP action. Remote clients can read the effective non-secret policy through `computer.access_status`, but cannot mutate the local policy. Local writes preserve unrelated agent settings, use atomic replacement and require `expected_revision` so stale Studio windows cannot overwrite newer policy.
+The Studio computer panel no longer administers device-wide permission profiles or a second local Full Access approval for Product MCP. It reports the connected-device rule and live activity. Local bounded policy remains a Runtime/host concern for local-only calls or managed deployments; it is not required again for the remote device dispatch.
 
 ## App launch
 
@@ -105,7 +93,7 @@ O Runtime **já oferece** execução nativa de processos; não se deve criar out
 - O token interno de propriedade do supervisor permanece no estado local do Runtime; respostas de start/status/list não o expõem ao cliente MCP.
 - `computer.type`, `computer.click`, `computer.focus_window` e demais ações gráficas: interação legítima com aplicativos GUI, não um canal substituto para comando de terminal.
 
-**Grants distintos:** `full_access=true` no Studio remove allowlists *locais* de pastas/aplicativos, mas **não concede** `terminal.exec` nem `process.start`. É necessário grant remoto explícito dessas capacidades, ligado à Conta OrdaX, cliente, dispositivo e projeto. A implementação não deve inferir autorização de terminal a partir de `computer.type` ou `computer.access_status`.
+**Escopo device versus projeto:** `computer.terminal_exec` e `computer.process_*` são device-wide: no OrdaX MCP, a conexão ativa da Conta OrdaX com esse dispositivo habilita essas capacidades sem perfil extra por ferramenta. `terminal.exec` e `process.*` continuam project-scoped e exigem vínculo canônico de repositório/Space/projeto e grant de projeto; conexão do dispositivo não transforma uma ação de projeto em ação global.
 
 **Contrato de execução:** argumentos estruturados são preferenciais para evitar problemas de quoting e de injeção por concatenar strings; `shell` só aceita booleano real. Ambiente, diretório, tempo máximo e saída possuem limites validados. Uma falha ao iniciar o executável retorna `terminal_launch_failed`, sem republicar argumentos ou valores do ambiente. Para trabalhos duradouros, usar o supervisor `process.*`, não um `terminal.exec` de duração indefinida.
 
@@ -125,11 +113,11 @@ Remote Computer Control actions continue through Product MCP, Cloudflare authori
 
 ## Princípio de acesso do proprietário
 
-O acesso remoto é autorizado pela **Conta OrdaX, cliente OAuth exato e dispositivo vinculado**, combinado com a escolha **local** do proprietário. O modo `full_access=true` libera as listas locais de pastas e aplicativos para as ações tipadas já disponibilizadas pelo Runtime, respeitando as permissões da sessão Windows. Não cria acesso a computadores de outros usuários e não concede novas capacidades por texto de prompt.
+O acesso remoto de computador é autorizado pela **Conta OrdaX conectada, cliente OAuth consentido, dispositivo registrado e presença ativa desse mesmo dispositivo**. Para ações device-wide, não existe uma segunda escolha Owner Dev nem autorização Full Access separada. A autoridade de execução continua restrita à identidade e ao `device_id` verificados pela Platform; texto de prompt não cria autoridade.
 
 O Runtime preserva a integridade de seus próprios arquivos de estado e de execução, que devem ser modificados somente pelas superfícies oficiais de configuração e atualização. Não há classificação automática confiável de arquivos pessoais por nome ou extensão: o proprietário deve considerar que Full Access pode alcançar também conteúdos privados armazenados no computador. Autorizar acesso integral tem efeito amplo, inclusive sobre o material sensível legível pelo processo, e **avisos do GPT/Grok não substituem a autorização da Conta OrdaX nem o controle de destino**. Nenhum provedor externo recebe dados automaticamente apenas por estar conectado; as ferramentas acionadas continuam seguindo seu fluxo de autorização, resultado e auditoria.
 
-O proprietário pode revogar os grants Product ou desativar o Computer Control local a qualquer momento. As proteções de identidade, cliente, dispositivo e sessão operam independentemente de quais pastas e aplicativos o proprietário decidiu liberar. O catálogo de capacidades não deve ser artificialmente limitado a um único projeto no modo de controle do computador.
+A revogação do consentimento/conexão do cliente ou a desativação do dispositivo na Conta OrdaX impede novos despachos Product. O bloqueio administrativo local continua disponível para operação local/gerenciada. As proteções de identidade, cliente, dispositivo, sessão, audit receipt, diretórios protegidos e Windows/UAC permanecem ativas.
 
 ## Adaptador gráfico do OrdaX OS Native (contrato de integração)
 
