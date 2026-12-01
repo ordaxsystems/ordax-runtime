@@ -95,6 +95,9 @@ def os_graphical_adapter(system_root: Path) -> dict:
 def self_test() -> dict:
     """Exercise packaged dispatch without a device, network or persistent state."""
     from .actions import ActionRegistry, COMPUTER_GRAPHICAL_ACTIONS
+    from .computer_activity import bind_product_execution_provenance
+    from .product_action_scope import (COMPUTER_DEVICE_ACTIONS, DEVICE_BLENDER_ACTIONS,
+        REPOSITORY_CATALOG_DEVICE_ACTIONS)
     with tempfile.TemporaryDirectory(prefix="ordax-native-probe-") as temporary:
         root = Path(temporary)
         state = root / "private"
@@ -105,6 +108,20 @@ def self_test() -> dict:
             "computer_access": {"enabled": True, "full_access": True, "allowed_roots": [str(root)]},
         }))
         registry = ActionRegistry(config, computer_adapter={})
+        # The offline package self-test exercises the protected dispatch path
+        # with synthetic identity/grant data scoped to this process and tempdir.
+        def execute_activated(action, payload):
+            with bind_product_execution_provenance(
+                request_id="native-package-self-test",
+                subject_id="native-package-owner",
+                device_id=config.device_id,
+                space_id=None,
+                grant_id="native-package-full-computer",
+                action=action,
+                actions=(COMPUTER_DEVICE_ACTIONS | DEVICE_BLENDER_ACTIONS
+                    | REPOSITORY_CATALOG_DEVICE_ACTIONS),
+            ):
+                return execute_activated(action, payload)
         # Validate the frozen entrypoint's canonical action composition, not
         # just the few commands exercised by this offline executable probe.
         # PyInstaller follows those imports without collecting every unrelated
@@ -121,20 +138,20 @@ def self_test() -> dict:
         if missing:
             raise RuntimeError("native_package_actions_missing:" + ",".join(sorted(missing)))
         target = root / "probe.txt"
-        written = registry.execute("computer.text_write", {
+        written = execute_activated("computer.text_write", {
             "path": str(target), "content": "native-package-probe\n", "create": True,
         })
-        read = registry.execute("computer.text_read", {"path": str(target)})
+        read = execute_activated("computer.text_read", {"path": str(target)})
         if not written.ok or not read.ok or target.read_text() != "native-package-probe\n":
             raise RuntimeError("native_package_filesystem_probe_failed")
         if COMPUTER_GRAPHICAL_ACTIONS.intersection(registry.names):
             raise RuntimeError("native_package_win32_fallback_detected")
-        terminal = registry.execute("computer.terminal_exec", {
+        terminal = execute_activated("computer.terminal_exec", {
             "argv": ["/bin/sh", "-c", "printf native-terminal-probe"], "cwd": str(root),
         })
         if not terminal.ok or terminal.data.get("stdout") != "native-terminal-probe":
             raise RuntimeError("native_package_terminal_probe_failed")
-        started = registry.execute("computer.process_start", {
+        started = execute_activated("computer.process_start", {
             "argv": ["/bin/sh", "-c",
                      "printf native-process-probe; IFS= read -r line; printf ':%s' \"$line\"; sleep 30"],
             "cwd": str(root), "wait_seconds": 1,
@@ -147,25 +164,25 @@ def self_test() -> dict:
             # operations, not just its ability to start and stop a child.
             deadline = time.monotonic() + 6
             while True:
-                status = registry.execute("computer.process_status", {"process_id": process_id})
+                status = execute_activated("computer.process_status", {"process_id": process_id})
                 if status.ok and status.data.get("ownership_valid") and status.data.get("running"):
                     break
                 if time.monotonic() >= deadline:
                     raise RuntimeError("native_package_process_ownership_probe_failed")
                 time.sleep(0.05)
-            listed = registry.execute("computer.process_list", {})
+            listed = execute_activated("computer.process_list", {})
             if not listed.ok or not any(
                     item.get("process_id") == process_id and item.get("ownership_valid")
                     for item in listed.data.get("processes", [])):
                 raise RuntimeError("native_package_process_list_probe_failed")
-            queued = registry.execute("computer.process_write_stdin", {
+            queued = execute_activated("computer.process_write_stdin", {
                 "process_id": process_id, "text": "native-stdin-probe", "newline": True,
             })
             if not queued.ok or queued.data.get("queued_bytes") != len("native-stdin-probe"):
                 raise RuntimeError("native_package_process_stdin_probe_failed")
             deadline = time.monotonic() + 6
             while True:
-                logs = registry.execute("computer.process_logs", {"process_id": process_id})
+                logs = execute_activated("computer.process_logs", {"process_id": process_id})
                 if logs.ok and "native-process-probe:native-stdin-probe" in logs.data.get("tail", ""):
                     break
                 if time.monotonic() >= deadline:
@@ -173,7 +190,7 @@ def self_test() -> dict:
                 time.sleep(0.05)
         finally:
             if process_id:
-                stopped = registry.execute("computer.process_stop", {"process_id": process_id})
+                stopped = execute_activated("computer.process_stop", {"process_id": process_id})
                 if not stopped.ok:
                     raise RuntimeError("native_package_process_stop_probe_failed")
         return {"ok": True, "profile": "owner-development-usb", "network_used": False,
