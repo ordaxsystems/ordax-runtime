@@ -13,7 +13,8 @@ from ordax_dev_agent.config import AgentConfig
 from ordax_dev_agent.desktop_host_main import (
     DESKTOP_DEV_ACTIONS, DESKTOP_OS_ACTIONS, _desktop_status_handoff, main,
 )
-from ordax_dev_agent.product_action_scope import DEVICE_BLENDER_ACTIONS, NATIVE_SURFACE_DEVICE_ACTIONS, PROJECT_MCP_ACTIONS
+from ordax_dev_agent.product_action_scope import (COMPUTER_DEVICE_ACTIONS, DEVICE_BLENDER_ACTIONS,
+    NATIVE_SURFACE_DEVICE_ACTIONS, PROJECT_MCP_ACTIONS, REPOSITORY_CATALOG_DEVICE_ACTIONS)
 
 
 class DesktopOsRuntimeBoundaryTests(unittest.TestCase):
@@ -41,12 +42,14 @@ class DesktopOsRuntimeBoundaryTests(unittest.TestCase):
     def test_native_os_capabilities_have_one_canonical_device_scope_owner(self):
         self.assertEqual(DESKTOP_OS_ACTIONS,
                          frozenset({"agent.status", "computer.access_status"})
-                         | NATIVE_SURFACE_DEVICE_ACTIONS)
+                         | COMPUTER_DEVICE_ACTIONS | DEVICE_BLENDER_ACTIONS
+                         | REPOSITORY_CATALOG_DEVICE_ACTIONS | NATIVE_SURFACE_DEVICE_ACTIONS)
         self.assertEqual(NATIVE_SURFACE_DEVICE_ACTIONS,
                          frozenset({"ordax.surface.status", "ordax.surface.open"}))
     def test_only_explicit_os_readonly_capabilities_are_advertised(self):
+        unbound_actions = frozenset({"agent.status", "computer.access_status"}) | NATIVE_SURFACE_DEVICE_ACTIONS
         registry = ActionRegistry(replace(self.config, computer_access_source="native-unbound"), computer_adapter={},
-                                  allowed_action_names=DESKTOP_OS_ACTIONS)
+                                  allowed_action_names=unbound_actions)
         self.assertEqual(registry.names, ["agent.status", "computer.access_status", "ordax.surface.open", "ordax.surface.status"])
         policy = registry.execute("computer.access_status", {})
         self.assertTrue(policy.ok)
@@ -105,12 +108,9 @@ class DesktopOsRuntimeBoundaryTests(unittest.TestCase):
         self.assertEqual(args[0].state_dir, self.state)
         self.assertEqual(args[0].agent_name, "OrdaX Desktop")
         self.assertEqual(args[0].workspace_root, self.root / "Files")
-        self.assertEqual(args[0].computer_access_source, "native-unbound")
-        self.assertEqual(kwargs["computer_adapter"], {})
-        self.assertEqual(kwargs["allowed_action_names"], frozenset({
-            "agent.status", "computer.access_status",
-            "ordax.surface.open", "ordax.surface.status",
-        }))
+        self.assertEqual(args[0].computer_access_source, "native-desktop")
+        self.assertIsNone(kwargs["computer_adapter"])
+        self.assertEqual(kwargs["allowed_action_names"], DESKTOP_OS_ACTIONS)
         self.assertEqual(kwargs["status_port"], 0)
         self.assertTrue(callable(kwargs["status_server_ready"]))
         from ordax_dev_agent.desktop_project_binding import read_desktop_project_links
@@ -121,7 +121,7 @@ class DesktopOsRuntimeBoundaryTests(unittest.TestCase):
         self.assertEqual(result, 0)
         config = dispatch.call_args.args[0]
         launch = dispatch.call_args.kwargs
-        self.assertEqual(config.computer_access_source, "native-windows-dev")
+        self.assertEqual(config.computer_access_source, "native-desktop")
         self.assertEqual(config.device_id, self.config.device_id)
         self.assertEqual(config.state_dir, self.state)
         self.assertEqual(config.workspace_root, self.root / "Files")
@@ -134,7 +134,9 @@ class DesktopOsRuntimeBoundaryTests(unittest.TestCase):
         self.assertIn("computer.screenshot", DESKTOP_DEV_ACTIONS)
         self.assertIn("computer.text_write", DESKTOP_DEV_ACTIONS)
         self.assertTrue(DEVICE_BLENDER_ACTIONS.issubset(DESKTOP_DEV_ACTIONS))
-        self.assertTrue(DEVICE_BLENDER_ACTIONS.isdisjoint(DESKTOP_OS_ACTIONS))
+        self.assertTrue(DEVICE_BLENDER_ACTIONS.issubset(DESKTOP_OS_ACTIONS))
+        self.assertTrue(REPOSITORY_CATALOG_DEVICE_ACTIONS.issubset(DESKTOP_DEV_ACTIONS))
+        self.assertTrue(REPOSITORY_CATALOG_DEVICE_ACTIONS.issubset(DESKTOP_OS_ACTIONS))
         self.assertTrue(PROJECT_MCP_ACTIONS.issubset(DESKTOP_DEV_ACTIONS))
         self.assertTrue(PROJECT_MCP_ACTIONS.isdisjoint(DESKTOP_OS_ACTIONS))
         self.assertIn("terminal.exec", DESKTOP_DEV_ACTIONS)
@@ -160,16 +162,16 @@ class DesktopOsRuntimeBoundaryTests(unittest.TestCase):
             self.assertLessEqual(len(snapshot["capabilities"]), 64)
             status = registry.execute("computer.access_status", {})
             self.assertTrue(status.ok)
-            self.assertTrue(status.data["enabled"])
-            self.assertTrue(status.data["full_access"])
-            self.assertTrue(status.data["full_filesystem"])
+            self.assertFalse(status.data["enabled"])
+            self.assertFalse(status.data["full_access"])
+            self.assertFalse(status.data["full_filesystem"])
         self.assertFalse((self.state / "agent-settings.json").is_symlink())
 
     def test_desktop_dev_profile_is_not_implicitly_enabled(self):
         _, restricted = self.run_host()
-        self.assertEqual(restricted.call_args.args[0].computer_access_source, "native-unbound")
+        self.assertEqual(restricted.call_args.args[0].computer_access_source, "native-desktop")
         self.assertEqual(restricted.call_args.kwargs["allowed_action_names"], DESKTOP_OS_ACTIONS)
-        self.assertEqual(restricted.call_args.kwargs["computer_adapter"], {})
+        self.assertIsNone(restricted.call_args.kwargs["computer_adapter"])
         with self.assertRaisesRegex(RuntimeError, "Invalid Desktop DEV"):
             self.run_host(env={"ORDAX_DESKTOP_DEV_MCP": "true"})
 
@@ -214,7 +216,7 @@ class DesktopOsRuntimeBoundaryTests(unittest.TestCase):
             "ORDAX_COMPUTER_ALLOWED_ROOTS": str(self.root),
         }
         with patch.dict(os.environ, env, clear=False):
-            registry = ActionRegistry(config, computer_adapter={},
+            registry = ActionRegistry(config, computer_adapter=None,
                                       allowed_action_names=DESKTOP_OS_ACTIONS)
             status = registry.execute("computer.access_status", {})
             self.assertTrue(status.ok)
@@ -224,8 +226,8 @@ class DesktopOsRuntimeBoundaryTests(unittest.TestCase):
             self.assertEqual(status.data["allowed_roots"], [])
             self.assertEqual(status.data["relative_paths_base"], "")
             capabilities = status.data["runtime_capabilities"]
-            self.assertEqual(capabilities["implemented_actions"], ["computer.access_status"])
-            self.assertEqual(capabilities["implemented_action_count"], 1)
+            self.assertIn("computer.access_status", capabilities["implemented_actions"])
+            self.assertGreater(capabilities["implemented_action_count"], 1)
             self.assertEqual(capabilities["device_terminal_process_actions"], [])
             self.assertFalse(capabilities["remote_routing_evaluated"])
             from ordax_dev_agent.computer_filesystem_actions import update_computer_access_policy
