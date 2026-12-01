@@ -84,230 +84,38 @@ class ComputerAccessPolicy:
         }
 
 
-def _bool_env(name: str) -> bool | None:
-    raw = os.environ.get(name)
-    if raw is None:
-        return None
-    value = raw.strip().lower()
-    if value in {"1", "true", "yes", "on"}:
-        return True
-    if value in {"0", "false", "no", "off"}:
-        return False
-    raise ValueError(f"{name} must be a boolean")
-
-
-def _settings_revision(path: Path) -> str:
-    if not path.is_file():
-        return "missing"
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def _load_agent_settings(path: Path) -> dict[str, Any]:
-    if not path.is_file():
-        return {}
-    loaded = json.loads(path.read_text(encoding="utf-8-sig"))
-    if not isinstance(loaded, dict):
-        raise ValueError("agent settings must be a JSON object")
-    return loaded
-
-
-def _atomic_agent_settings_write(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
-    encoded = (json.dumps(payload, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
-    try:
-        with temp.open("wb") as handle:
-            handle.write(encoded)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temp, path)
-    finally:
-        try:
-            temp.unlink(missing_ok=True)
-        except OSError:
-            pass
-
-
-def _agent_settings_lock(path: Path, *, timeout_seconds: float = 3.0) -> tuple[int, Path]:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    lock_path = path.with_name(f".{path.name}.lock")
-    deadline = time.monotonic() + timeout_seconds
-    while True:
-        try:
-            fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            os.write(fd, f"{os.getpid()}\n".encode("ascii"))
-            return fd, lock_path
-        except FileExistsError:
-            if time.monotonic() >= deadline:
-                raise TimeoutError("computer access settings are busy; retry")
-            time.sleep(0.05)
-
-
-def _release_agent_settings_lock(fd: int, lock_path: Path) -> None:
-    try:
-        os.close(fd)
-    finally:
-        try:
-            lock_path.unlink(missing_ok=True)
-        except OSError:
-            pass
-
-
-def _normalize_allowed_roots(raw_roots: Any) -> list[Path]:
-    if (
-        not isinstance(raw_roots, list)
-        or len(raw_roots) > 32
-        or not all(isinstance(item, str) and item.strip() for item in raw_roots)
-    ):
-        raise ValueError("computer_access.allowed_roots must be a list of at most 32 paths")
-
-    roots: list[Path] = []
+def _computer_protected_roots(config) -> tuple[Path, ...]:
+    roots = [Path(config.state_dir)]
+    roots.extend(Path(root) for root in getattr(config, "protected_roots", ()))
+    normalized: list[Path] = []
     seen: set[str] = set()
-    for raw in raw_roots:
-        root = Path(raw).expanduser()
-        if not root.is_absolute():
-            raise ValueError(f"computer access root must be absolute: {raw}")
-        resolved = root.resolve()
+    for root in roots:
+        resolved = root.expanduser().resolve()
         key = os.path.normcase(str(resolved))
         if key not in seen:
             seen.add(key)
-            roots.append(resolved)
-    return roots
-
-
-def _normalize_allowed_applications(raw_applications: Any) -> list[str]:
-    if (
-        not isinstance(raw_applications, list)
-        or len(raw_applications) > 64
-        or not all(
-            isinstance(item, str) and item.strip() and len(item.strip()) <= 512
-            for item in raw_applications
-        )
-    ):
-        raise ValueError(
-            "computer_access.allowed_applications must be a list of at most 64 non-empty strings up to 512 characters"
-        )
-
-    applications: list[str] = []
-    seen_applications: set[str] = set()
-    for raw in raw_applications:
-        value = raw.strip()
-        candidate = Path(value).expanduser()
-        if candidate.is_absolute():
-            key = os.path.normcase(str(candidate.resolve()))
-        else:
-            if Path(value).name != value or Path(value).suffix.lower() != ".exe":
-                raise ValueError(
-                    "computer access applications must be absolute executable paths or .exe basenames"
-                )
-            resolved_application = shutil.which(value)
-            if not resolved_application:
-                raise ValueError(f"allowlisted application was not found on PATH: {value}")
-            key = os.path.normcase(str(Path(resolved_application).resolve()))
-        if key not in seen_applications:
-            seen_applications.add(key)
-            applications.append(key)
-    return applications
-
-
-def _environment_management() -> dict[str, bool]:
-    return {
-        "enabled": "ORDAX_COMPUTER_ACCESS_ENABLED" in os.environ,
-        "full_access": "ORDAX_COMPUTER_FULL_ACCESS" in os.environ,
-        "full_filesystem": "ORDAX_COMPUTER_FULL_FILESYSTEM" in os.environ,
-        "allowed_roots": "ORDAX_COMPUTER_ALLOWED_ROOTS" in os.environ,
-        "allowed_applications": "ORDAX_COMPUTER_ALLOWED_APPLICATIONS" in os.environ,
-    }
+            normalized.append(resolved)
+    return tuple(normalized)
 
 
 def load_computer_access_policy(config) -> ComputerAccessPolicy:
-    protected_roots = (
-        config.state_dir.resolve(),
-        config.agent_repo_path.resolve(),
-        Path(__file__).resolve().parents[1],
-        *(root.resolve() for root in getattr(config, "protected_roots", ())),
-    )
-    # The Desktop OS policy belongs to Native Settings/Permissions, NOT to
-    # the auxiliary Windows Runtime, its HOME defaults or inherited env vars.
-    # Until a verified Native policy port exists, report unavailable/denied.
+    """Return a disabled base policy; local files and environment never grant MCP access."""
     source = getattr(config, "computer_access_source", "windows-local")
-    if source in {"native-unbound", "native-windows-dev", "native-desktop"}:
-        return ComputerAccessPolicy(
-            enabled=False, full_access=False, full_filesystem=False,
-            allowed_roots=(), allowed_applications=(),
-            protected_roots=protected_roots, relative_paths_base="",
-        )
-    # DEV Desktop uses the same typed Windows executor and local access
-    # policy implementation as the independent Windows device. Its state,
-    # local policy and remote grants stay under its OWN Product device ID.
-    # The verified OS Supervisor is the only authority that may select this
-    # source; it is never parsed from incoming MCP requests or settings.
-    if source not in {"windows-local", "native-windows-dev"}:
+    if source not in {"windows-local", "native-unbound", "native-windows-dev", "native-desktop"}:
         raise ValueError("Unknown computer access policy authority")
-    settings_path = config.state_dir / "agent-settings.json"
-    settings = _load_agent_settings(settings_path)
-
-    section = settings.get("computer_access", {})
-    if section is None:
-        section = {}
-    if not isinstance(section, dict):
-        raise ValueError("computer_access must be an object")
-
-    enabled = section.get("enabled", True)
-    full_access = section.get("full_access", False)
-    full_filesystem = section.get("full_filesystem", False)
-    if not isinstance(enabled, bool):
-        raise ValueError("computer_access.enabled must be boolean")
-    if not isinstance(full_access, bool):
-        raise ValueError("computer_access.full_access must be boolean")
-    if not isinstance(full_filesystem, bool):
-        raise ValueError("computer_access.full_filesystem must be boolean")
-
-    env_enabled = _bool_env("ORDAX_COMPUTER_ACCESS_ENABLED")
-    env_full_access = _bool_env("ORDAX_COMPUTER_FULL_ACCESS")
-    env_full = _bool_env("ORDAX_COMPUTER_FULL_FILESYSTEM")
-    if env_enabled is not None:
-        enabled = env_enabled
-    if env_full_access is not None:
-        full_access = env_full_access
-    if env_full is not None:
-        full_filesystem = env_full
-
-    raw_roots = section.get("allowed_roots")
-    env_roots = os.environ.get("ORDAX_COMPUTER_ALLOWED_ROOTS")
-    if env_roots is not None:
-        raw_roots = [item for item in env_roots.split(os.pathsep) if item.strip()]
-    if raw_roots is None:
-        raw_roots = [str(Path.home())]
-    roots = _normalize_allowed_roots(raw_roots)
-
-    if enabled and not full_access and not full_filesystem and not roots:
-        raise ValueError(
-            "computer access needs at least one allowed root unless full_access=true or full_filesystem=true"
-        )
-
-    raw_applications = section.get("allowed_applications")
-    env_applications = os.environ.get("ORDAX_COMPUTER_ALLOWED_APPLICATIONS")
-    if env_applications is not None:
-        raw_applications = [
-            item for item in env_applications.split(os.pathsep) if item.strip()
-        ]
-    if raw_applications is None:
-        raw_applications = []
-    applications = _normalize_allowed_applications(raw_applications)
-
     return ComputerAccessPolicy(
-        enabled=enabled,
-        full_access=full_access,
-        full_filesystem=full_filesystem,
-        allowed_roots=tuple(roots),
-        allowed_applications=tuple(applications),
-        protected_roots=protected_roots,
+        enabled=False,
+        full_access=False,
+        full_filesystem=False,
+        allowed_roots=(),
+        allowed_applications=(),
+        protected_roots=_computer_protected_roots(config),
+        relative_paths_base="",
     )
 
 
 def effective_computer_access_policy(config) -> ComputerAccessPolicy:
-    """Apply the Account activation only to the exact authenticated Product device dispatch."""
+    """Derive broad access only from the live, attested Account grant for this exact device."""
     policy = load_computer_access_policy(config)
     source = getattr(config, "computer_access_source", "windows-local")
     if source == "native-unbound" or not has_full_computer_activation(getattr(config, "device_id", None)):
@@ -337,116 +145,18 @@ def _host_administrative_status() -> dict[str, Any]:
 
 
 def computer_access_management_status(config) -> dict[str, Any]:
-    settings_path = config.state_dir / "agent-settings.json"
-    policy = load_computer_access_policy(config)
-    managed = _environment_management()
+    policy = effective_computer_access_policy(config)
     return {
         **policy.public(),
         "host_administrative_status": _host_administrative_status(),
-        "revision": _settings_revision(settings_path),
-        "managed_by_environment": managed,
-        "settings_path": str(settings_path),
+        "authorization_source": "account_device_activation",
+        "activation_required": not policy.enabled,
     }
 
 
 def update_computer_access_policy(config, payload: dict[str, Any]) -> dict[str, Any]:
-    if getattr(config, "computer_access_source", "windows-local") != "windows-local":
-        raise PermissionError("Computer access policy belongs to OS Native Settings/Permissions")
-    settings_path = config.state_dir / "agent-settings.json"
-    lock_fd, lock_path = _agent_settings_lock(settings_path)
-    try:
-        return _update_computer_access_policy_locked(config, payload)
-    finally:
-        _release_agent_settings_lock(lock_fd, lock_path)
-
-
-def _update_computer_access_policy_locked(config, payload: dict[str, Any]) -> dict[str, Any]:
-    allowed = {
-        "enabled",
-        "full_access",
-        "full_filesystem",
-        "allowed_roots",
-        "allowed_applications",
-        "expected_revision",
-    }
-    unsupported = sorted(set(payload) - allowed)
-    if unsupported:
-        raise ValueError("unsupported computer access field(s): " + ", ".join(unsupported))
-
-    settings_path = config.state_dir / "agent-settings.json"
-    expected_revision = str(payload.get("expected_revision") or "").strip()
-    if not expected_revision:
-        raise ValueError("expected_revision is required")
-    current_revision = _settings_revision(settings_path)
-    if expected_revision != current_revision:
-        raise ValueError("computer access settings changed; reload before saving")
-
-    settings = _load_agent_settings(settings_path)
-    current_section = settings.get("computer_access", {})
-    if current_section is None:
-        current_section = {}
-    if not isinstance(current_section, dict):
-        raise ValueError("computer_access must be an object")
-    section = dict(current_section)
-    effective_before = load_computer_access_policy(config)
-    managed = _environment_management()
-
-    enabled = effective_before.enabled
-    if not managed["enabled"]:
-        candidate = payload.get("enabled", current_section.get("enabled", True))
-        if not isinstance(candidate, bool):
-            raise ValueError("computer_access.enabled must be boolean")
-        enabled = candidate
-        section["enabled"] = candidate
-
-    full_access = effective_before.full_access
-    if not managed["full_access"]:
-        candidate = payload.get(
-            "full_access", current_section.get("full_access", False)
-        )
-        if not isinstance(candidate, bool):
-            raise ValueError("computer_access.full_access must be boolean")
-        full_access = candidate
-        section["full_access"] = candidate
-
-    full_filesystem = effective_before.full_filesystem
-    if not managed["full_filesystem"]:
-        candidate = payload.get(
-            "full_filesystem", current_section.get("full_filesystem", False)
-        )
-        if not isinstance(candidate, bool):
-            raise ValueError("computer_access.full_filesystem must be boolean")
-        full_filesystem = candidate
-        section["full_filesystem"] = candidate
-
-    roots = list(effective_before.allowed_roots)
-    if not managed["allowed_roots"]:
-        raw_roots = payload.get(
-            "allowed_roots", current_section.get("allowed_roots", [str(Path.home())])
-        )
-        roots = _normalize_allowed_roots(raw_roots)
-        section["allowed_roots"] = [str(root) for root in roots]
-
-    applications = list(effective_before.allowed_applications)
-    if not managed["allowed_applications"]:
-        raw_applications = payload.get(
-            "allowed_applications", current_section.get("allowed_applications", [])
-        )
-        applications = _normalize_allowed_applications(raw_applications)
-        section["allowed_applications"] = applications
-
-    if enabled and not full_access and not full_filesystem and not roots:
-        raise ValueError(
-            "computer access needs at least one allowed root unless full_access=true or full_filesystem=true"
-        )
-
-    settings["computer_access"] = section
-    _atomic_agent_settings_write(settings_path, settings)
-    result = computer_access_management_status(config)
-    result["ignored_environment_managed_fields"] = sorted(
-        field for field, is_managed in managed.items() if is_managed and field in payload
-    )
-    return result
+    """Local settings are not an authorization path; the Account owns activation/revocation."""
+    raise PermissionError("Computer access is controlled only by OrdaX Account device activation")
 
 
 def _sha256(data: bytes) -> str:
