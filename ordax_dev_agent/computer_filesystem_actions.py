@@ -1,8 +1,7 @@
-"""Device-scoped filesystem capabilities with local computer-access policy.
+"""Device-scoped filesystem capabilities governed by the OrdaX Account activation.
 
-These actions intentionally complement project-scoped workspace tools. Remote callers
-still require per-action Product grants, while the local policy decides which parts of
-this computer can ever be reached through the device boundary.
+The Platform validates the full-device grant before dispatch. This module derives
+broad user-session access only from that authenticated, device-bound context.
 """
 from __future__ import annotations
 
