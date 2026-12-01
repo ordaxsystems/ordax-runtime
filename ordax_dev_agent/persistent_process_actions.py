@@ -43,9 +43,9 @@ class _DeviceProcessScope:
 
 class PersistentProcessActions:
     def _device_process_scope(self) -> _DeviceProcessScope:
-        from .computer_filesystem_actions import load_computer_access_policy
+        from .computer_filesystem_actions import effective_computer_access_policy
 
-        policy = load_computer_access_policy(self.config)
+        policy = effective_computer_access_policy(self.config)
         if not (policy.enabled and policy.full_access):
             raise PermissionError("local_full_access_required")
         raw_device_id = str(self.config.device_id or "")
