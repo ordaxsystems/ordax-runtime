@@ -12,7 +12,8 @@ from unittest.mock import patch
 from ordax_dev_agent.actions import ActionRegistry
 from ordax_dev_agent.config import AgentConfig
 from ordax_dev_agent.computer_activity import bind_product_execution_provenance
-from ordax_dev_agent.product_action_scope import COMPUTER_DEVICE_ACTIONS, DEVICE_BLENDER_ACTIONS
+from ordax_dev_agent.product_action_scope import (COMPUTER_DEVICE_ACTIONS, DEVICE_BLENDER_ACTIONS,
+    REPOSITORY_CATALOG_DEVICE_ACTIONS)
 
 
 class ComputerFilesystemActionsTests(unittest.TestCase):
@@ -64,7 +65,7 @@ class ComputerFilesystemActionsTests(unittest.TestCase):
                 space_id=None,
                 grant_id="full-computer-test-grant",
                 action=action,
-                actions=COMPUTER_DEVICE_ACTIONS | DEVICE_BLENDER_ACTIONS,
+                actions=COMPUTER_DEVICE_ACTIONS | DEVICE_BLENDER_ACTIONS | REPOSITORY_CATALOG_DEVICE_ACTIONS,
             ):
                 return original(action, payload)
         registry.execute = execute
