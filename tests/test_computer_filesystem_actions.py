@@ -11,7 +11,8 @@ from unittest.mock import patch
 
 from ordax_dev_agent.actions import ActionRegistry
 from ordax_dev_agent.config import AgentConfig
-from ordax_dev_agent.computer_filesystem_actions import load_computer_access_policy, _readable_installed_product_manifest
+from ordax_dev_agent.computer_activity import bind_product_execution_provenance
+from ordax_dev_agent.product_action_scope import COMPUTER_DEVICE_ACTIONS, DEVICE_BLENDER_ACTIONS
 
 
 class ComputerFilesystemActionsTests(unittest.TestCase):
@@ -48,15 +49,36 @@ class ComputerFilesystemActionsTests(unittest.TestCase):
                 workspace_root=self.allowed,
                 projects={},
                 default_project="missing",
+                device_id="device-filesystem-tests",
             )
         )
+        self._activate_registry(self.registry)
+
+    def _activate_registry(self, registry):
+        original = registry.execute
+        def execute(action, payload):
+            with bind_product_execution_provenance(
+                request_id="filesystem-test-"+action,
+                subject_id="test-owner",
+                device_id=registry.config.device_id,
+                space_id=None,
+                grant_id="full-computer-test-grant",
+                action=action,
+                actions=COMPUTER_DEVICE_ACTIONS | DEVICE_BLENDER_ACTIONS,
+            ):
+                return original(action, payload)
+        registry.execute = execute
 
     def test_policy_status_and_escape_rejection(self):
         status = self.registry.execute("computer.access_status", {})
         self.assertTrue(status.ok)
-        self.assertFalse(status.data["full_filesystem"])
-        self.assertEqual([str(self.allowed.resolve())], status.data["allowed_roots"])
+        self.assertTrue(status.data["enabled"])
+        self.assertTrue(status.data["full_access"])
+        self.assertTrue(status.data["full_filesystem"])
+        self.assertEqual([], status.data["allowed_roots"])
         self.assertEqual([], status.data["allowed_applications"])
+        self.assertEqual("account_device_activation", status.data["authorization_source"])
+        self.assertFalse(status.data["activation_required"])
         reported = status.data["runtime_capabilities"]
         self.assertEqual(reported["agent_version"], "1.31.0")
         expected_implemented = sorted(
@@ -91,9 +113,7 @@ class ComputerFilesystemActionsTests(unittest.TestCase):
             reported["execution_modes"]["computer.click"]["mode"],
             "foreground_only",
         )
-        self.assertTrue(
-            reported["execution_modes"]["computer.click"]["requires_explicit_user_consent"]
-        )
+        self.assertNotIn("requires_explicit_user_consent", reported["execution_modes"]["computer.click"])
         self.assertEqual(
             reported["execution_modes"]["computer.screenshot"],
             {"mode": "background", "input_scope": "observe_only"},
@@ -127,11 +147,10 @@ class ComputerFilesystemActionsTests(unittest.TestCase):
             second.data["runtime_capabilities"]["execution_modes"],
         )
 
-        blocked = self.registry.execute(
+        outside = self.registry.execute(
             "computer.file_stat", {"path": str(self.outside)}
         )
-        self.assertFalse(blocked.ok)
-        self.assertIn("outside local ORDAX computer access roots", blocked.summary)
+        self.assertTrue(outside.ok, outside.summary)
 
     def test_registered_catalog_respects_native_graphics_and_host_allowlist(self):
         native = ActionRegistry(self.registry.config, computer_adapter={})
@@ -477,84 +496,54 @@ class ComputerFilesystemActionsTests(unittest.TestCase):
         self.assertFalse(result.ok)
         self.assertEqual(target.read_bytes(), b"current\r\n")
 
-    def test_owner_full_access_can_read_only_canonical_installed_product_manifest(self):
+    def test_account_activation_can_read_and_edit_any_user_accessible_install_file(self):
         local = self.root / "Local"
         install = local / "Programs" / "ORDAX"
         install.mkdir(parents=True)
         product = install / "product-manifest.json"
-        product.write_text('{"schema":"ordax.windows-product/1","version":"0.15.9"}\n', encoding="utf-8")
+        product.write_text('{"schema":"ordax.windows-product/1","version":"0.15.9"}\\n', encoding="utf-8")
         secret = install / "runtime-secret.txt"
         secret.write_text("private-runtime-state", encoding="utf-8")
-        (self.state / "agent-settings.json").write_text(json.dumps({
-            "computer_access": {"enabled": True, "full_access": True,
-                                "full_filesystem": True, "allowed_roots": []}
-        }), encoding="utf-8")
         registry = ActionRegistry(replace(self.registry.config, agent_repo_path=install))
-        fixture = {"version": "0.15.9", "installLocation": str(install)}
-        with patch.dict(os.environ, {"LOCALAPPDATA": str(local)}), patch(
-            "ordax_dev_agent.computer_filesystem_actions.installed_windows_product",
-            return_value=fixture,
-        ):
-            policy = load_computer_access_policy(registry.config)
-            self.assertTrue(policy.full_access and policy.full_filesystem, policy.public())
-            self.assertTrue(
-                _readable_installed_product_manifest(product, product.resolve(), policy),
-                f"candidate={str(product.absolute())!r}, resolved={str(product.resolve())!r}, "
-                f"canonical={str((local / 'Programs' / 'ORDAX').resolve())!r}, "
-                f"registered={str(install.resolve())!r}, file={product.is_file()}",
-            )
-            read = registry.execute("computer.text_read", {"path": str(product)})
-            self.assertTrue(read.ok, read.summary)
-            self.assertIn('"version":"0.15.9"', read.data["content"])
-            stat = registry.execute("computer.file_stat", {"path": str(product)})
-            self.assertTrue(stat.ok, stat.summary)
-            self.assertEqual(stat.data["kind"], "file")
+        self._activate_registry(registry)
 
-            # Full Access cannot read arbitrary Runtime state or modify the manifest.
-            for operation, payload in (
-                ("computer.text_read", {"path": str(secret)}),
-                ("computer.file_stat", {"path": str(secret)}),
-                ("computer.directory_list", {"path": str(install)}),
-                ("computer.text_write", {"path": str(product), "content": "tampered"}),
-                ("computer.text_patch", {"path": str(product), "expected_sha256": "a" * 64,
-                                         "replacements": []}),
-                ("computer.path_move", {"source": str(product),
-                                        "destination": str(self.allowed / "stolen.json")}),
-                ("computer.path_remove", {"path": str(product)}),
-            ):
-                with self.subTest(operation=operation):
-                    denied = registry.execute(operation, payload)
-                    self.assertFalse(denied.ok)
-                    self.assertIn("protected", denied.summary)
-            self.assertEqual(json.loads(product.read_text(encoding="utf-8"))["version"], "0.15.9")
-            denied = registry.execute("computer.text_read", {"path": str(install / "other.json")})
-            self.assertFalse(denied.ok)
-            self.assertIn("protected", denied.summary)
-            with patch(
-                "ordax_dev_agent.computer_filesystem_actions.installed_windows_product",
-                return_value={"version": "0.15.9", "installLocation": str(self.outside)},
-            ):
-                denied = registry.execute("computer.text_read", {"path": str(product)})
-                self.assertFalse(denied.ok)
-                self.assertIn("protected", denied.summary)
+        read = registry.execute("computer.text_read", {"path": str(product)})
+        self.assertTrue(read.ok, read.summary)
+        self.assertIn('"version":"0.15.9"', read.data["content"])
+        stat = registry.execute("computer.file_stat", {"path": str(product)})
+        self.assertTrue(stat.ok, stat.summary)
+        self.assertEqual(stat.data["kind"], "file")
+        directory = registry.execute("computer.directory_list", {
+            "path": str(install), "max_depth": 2, "max_entries": 100,
+        })
+        self.assertTrue(directory.ok, directory.summary)
 
-            # A path alias is not the manifest at the expected canonical spelling.
-            alias = self.allowed / "manifest-alias.json"
-            try:
-                alias.symlink_to(product)
-            except (OSError, NotImplementedError):
-                pass
-            else:
-                denied = registry.execute("computer.text_read", {"path": str(alias)})
-                self.assertFalse(denied.ok)
-            # Removing the opt-in Full Access status closes the special read.
-            (self.state / "agent-settings.json").write_text(json.dumps({
-                "computer_access": {"enabled": True, "full_access": False,
-                                    "full_filesystem": False, "allowed_roots": [str(self.allowed)]}
-            }), encoding="utf-8")
-            denied = registry.execute("computer.text_read", {"path": str(product)})
-            self.assertFalse(denied.ok)
-            self.assertIn("protected", denied.summary)
+        created = registry.execute("computer.text_write", {
+            "path": str(install / "edited-by-mcp.txt"),
+            "content": "edited through the activated computer",
+            "create": True,
+        })
+        self.assertTrue(created.ok, created.summary)
+        self.assertEqual((install / "edited-by-mcp.txt").read_text(encoding="utf-8"),
+                         "edited through the activated computer")
+
+        secret_read = registry.execute("computer.text_read", {"path": str(secret)})
+        self.assertTrue(secret_read.ok, secret_read.summary)
+        self.assertEqual(secret_read.data["content"], "private-runtime-state")
+
+        private = self.registry.execute("computer.text_read", {
+            "path": str(self.state / "agent-settings.json"),
+        })
+        self.assertFalse(private.ok)
+        self.assertIn("identity, credentials and revocation state are protected", private.summary)
+
+        alias = self.allowed / "manifest-alias.json"
+        try:
+            alias.symlink_to(product)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlink creation unavailable")
+        alias_read = registry.execute("computer.text_read", {"path": str(alias)})
+        self.assertTrue(alias_read.ok, alias_read.summary)
 
     def test_existing_write_requires_matching_sha(self):
         file = self.allowed / "safe.txt"
@@ -578,7 +567,7 @@ class ComputerFilesystemActionsTests(unittest.TestCase):
         self.assertTrue(written.ok, written.summary)
         self.assertEqual("after", file.read_text(encoding="utf-8"))
 
-    def test_directory_list_does_not_follow_symlink_outside_policy(self):
+    def test_directory_listing_does_not_recursively_follow_symlinks(self):
         target = self.outside / "secret"
         target.mkdir()
         (target / "secret.txt").write_text("secret", encoding="utf-8")
@@ -644,22 +633,20 @@ class ComputerFilesystemActionsTests(unittest.TestCase):
         self.assertEqual(result.data.get("conflict_scope"), "resource")
         self.assertFalse(target.exists())
 
-    def test_configured_root_cannot_be_removed_or_moved(self):
+    def test_runtime_identity_and_revocation_state_cannot_be_removed_or_moved(self):
         remove = self.registry.execute(
             "computer.path_remove",
-            {"path": str(self.allowed), "recursive": True},
+            {"path": str(self.state), "recursive": True},
         )
         self.assertFalse(remove.ok)
-        self.assertIn("configured computer access root", remove.summary)
+        self.assertIn("identity, credentials and revocation state are protected", remove.summary)
 
         move = self.registry.execute(
             "computer.path_move",
-            {
-                "source": str(self.allowed),
-                "destination": str(self.root / "moved-root"),
-            },
+            {"source": str(self.state), "destination": str(self.root / "moved-state")},
         )
         self.assertFalse(move.ok)
+        self.assertFalse((self.root / "moved-state").exists())
 
 
 if __name__ == "__main__":
