@@ -1,6 +1,12 @@
-# Owner MCP grant authority
+# Internal Product account authority
 
-The Runtime manages Product MCP authorization only through the canonical Product PostgreSQL boundary exposed by `mcp.ordax.com.br`.
+In the API names below, **Owner means the OrdaX account identity that owns/enrolled a device**. It is an internal account/device ownership term, not a user-facing Computer Control permission, profile, or step that must be activated in Studio.
+
+Device-wide Product MCP computer access follows the active OAuth connection to the account-owned device. When that device is online, the connected MCP client receives its supported device-wide computer capabilities automatically; no Owner Dev profile, per-tool grant, or local Full Access approval is required again. Platform still verifies the account, consented client, exact device, capability, revocation state and audit receipt.
+
+Project-scoped operations retain their project/repository binding and separate project authority. The account ownership identity remains necessary for proving who owns a device, enumerating it, disconnecting/revoking it, and auditing activity; do not remove or duplicate that identity.
+
+The Runtime manages Product account/device administration only through the canonical Product PostgreSQL boundary exposed by `mcp.ordax.com.br`.
 
 Canonical owner endpoints:
 
