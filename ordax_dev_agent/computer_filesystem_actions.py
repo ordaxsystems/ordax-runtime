@@ -23,6 +23,7 @@ from typing import Any
 from .models import ActionResult
 from .product_action_scope import DEVICE_BLENDER_ACTIONS
 from .product_update import installed_windows_product
+from .computer_activity import current_product_execution_provenance
 
 
 _MAX_TEXT_BYTES = 8 * 1024 * 1024
@@ -243,6 +244,37 @@ def load_computer_access_policy(config) -> ComputerAccessPolicy:
     # source; it is never parsed from incoming MCP requests or settings.
     if source not in {"windows-local", "native-windows-dev"}:
         raise ValueError("Unknown computer access policy authority")
+
+    # The Product Gateway binds this context only after Platform has verified
+    # the OAuth client, account-owned device, active connection grant and audit
+    # receipt. A device-scoped request (space_id=None) for this exact Runtime
+    # device is the single remote computer-access authority: no second local
+    # Full Access toggle, folder allowlist, app allowlist or Owner Dev grant.
+    # Project-scoped calls and local-only calls retain the local policy below.
+    product = current_product_execution_provenance()
+    configured_device_id = str(getattr(config, "device_id", "") or "").strip()
+    if (
+        product is not None
+        and product.space_id is None
+        and configured_device_id
+        and product.device_id.lower() == configured_device_id.lower()
+        and product.request_id
+        and product.subject_id
+        and product.grant_id
+    ):
+        # Keep OS-owned roots, process identity and Windows/UAC protections.
+        # The active Product dispatch, not a per-machine permission screen,
+        # supplies the remote access decision.
+        environment_enabled = _bool_env("ORDAX_COMPUTER_ACCESS_ENABLED")
+        return ComputerAccessPolicy(
+            enabled=environment_enabled is not False,
+            full_access=True,
+            full_filesystem=True,
+            allowed_roots=(),
+            allowed_applications=(),
+            protected_roots=protected_roots,
+        )
+
     settings_path = config.state_dir / "agent-settings.json"
     settings = _load_agent_settings(settings_path)
 
