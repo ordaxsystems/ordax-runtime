@@ -33,7 +33,7 @@ from .preview_actions import PreviewActions
 from .browser_session_actions import BrowserSessionActions
 from .computer_control_actions import ComputerControlActions
 from .computer_parity_actions import ComputerParityActions
-from .computer_filesystem_actions import ComputerFilesystemActions, load_computer_access_policy
+from .computer_filesystem_actions import ComputerFilesystemActions, effective_computer_access_policy
 from .computer_transfer_actions import ComputerTransferActions
 from .computer_activity import ComputerActivityTracker
 from .usb_media_actions import USBMediaActions
@@ -635,11 +635,12 @@ class ActionRegistry(
         # owner status actions remain available so disabled or invalid devices are diagnosable.
         if action.startswith("computer.") and action not in _COMPUTER_OWNER_STATUS_ACTIONS:
             try:
-                policy = load_computer_access_policy(self.config)
+                policy = effective_computer_access_policy(self.config)
             except (ValueError, OSError) as error:
                 return ActionResult(False, f"computer access policy is invalid: {error}")
             if not policy.enabled:
-                return ActionResult(False, "computer access is disabled by local ORDAX policy")
+                return ActionResult(False, "computer access requires an active Account device grant",
+                                    {"error_code": "account_device_activation_required"})
         if action in _NONBLOCKING_OBSERVATION_ACTIONS:
             try:
                 return self._execute_handler(action, handler, payload)
