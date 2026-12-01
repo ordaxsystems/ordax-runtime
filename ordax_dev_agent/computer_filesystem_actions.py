@@ -310,7 +310,7 @@ def effective_computer_access_policy(config) -> ComputerAccessPolicy:
     """Apply the Account activation only to the exact authenticated Product device dispatch."""
     policy = load_computer_access_policy(config)
     source = getattr(config, "computer_access_source", "windows-local")
-    if source == "native-unbound" or not has_full_computer_activation(config.device_id):
+    if source == "native-unbound" or not has_full_computer_activation(getattr(config, "device_id", None)):
         return policy
     return replace(
         policy,
