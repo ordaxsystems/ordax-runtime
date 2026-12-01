@@ -60,6 +60,11 @@ def bind_product_execution_provenance(
         _PRODUCT_EXECUTION_PROVENANCE.reset(token)
 
 
+def current_product_execution_provenance() -> ProductExecutionProvenance | None:
+    """Return Platform-verified caller context for this synchronous dispatch only."""
+    return _PRODUCT_EXECUTION_PROVENANCE.get()
+
+
 def _windows_process_identity(pid: int) -> str | None:
     if os.name != "nt":
         return None
