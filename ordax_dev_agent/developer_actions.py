@@ -564,8 +564,8 @@ class DeveloperActions:
 
         policy = effective_computer_access_policy(self.config)
         if not (policy.enabled and policy.full_access):
-            return ActionResult(False, "device terminal requires local Owner Full Access",
-                                {"error_code": "local_full_access_required"})
+            return ActionResult(False, "computer terminal requires an active Account device grant",
+                                {"error_code": "account_device_activation_required"})
         cwd_raw = payload.get("cwd")
         if cwd_raw is None:
             cwd = Path.home().resolve()
