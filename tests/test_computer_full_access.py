@@ -8,9 +8,12 @@ from pathlib import Path
 from ordax_dev_agent.computer_filesystem_actions import (
     _path_allowed,
     computer_access_management_status,
+    effective_computer_access_policy,
     load_computer_access_policy,
     update_computer_access_policy,
 )
+from ordax_dev_agent.computer_activity import bind_product_execution_provenance
+from ordax_dev_agent.product_action_scope import COMPUTER_DEVICE_ACTIONS
 from ordax_dev_agent.config import AgentConfig
 
 
@@ -51,6 +54,7 @@ class ComputerFullAccessTests(unittest.TestCase):
             workspace_root=self.allowed,
             projects={},
             default_project="missing",
+            device_id="computer-activation-test",
         )
 
     def _update(self, **changes):
@@ -81,6 +85,60 @@ class ComputerFullAccessTests(unittest.TestCase):
         full = load_computer_access_policy(self.config)
         self.assertTrue(_path_allowed(self.outside.resolve(), full))
         self.assertTrue(full.application_allowed(self.app))
+
+    def test_account_activation_grants_full_device_access_and_revocation_removes_it(self) -> None:
+        # No local Full Access toggle is needed inside a verified full-device dispatch.
+        with bind_product_execution_provenance(
+            request_id="req-computer-activation",
+            subject_id="user:test",
+            device_id="computer-activation-test",
+            space_id=None,
+            grant_id="grant-full-device",
+            action="computer.terminal_exec",
+            actions=COMPUTER_DEVICE_ACTIONS,
+        ):
+            activated = effective_computer_access_policy(self.config)
+            self.assertTrue(activated.enabled)
+            self.assertTrue(activated.full_access)
+            self.assertTrue(activated.full_filesystem)
+            self.assertTrue(_path_allowed(self.outside.resolve(), activated))
+            self.assertTrue(activated.application_allowed(self.app))
+            # Runtime state remains protected so credentials and revocation
+            # authority cannot be modified through computer filesystem actions.
+            self.assertFalse(_path_allowed(self.state.resolve(), activated))
+
+        # Leaving the authenticated dispatch context is the revocation boundary.
+        revoked = effective_computer_access_policy(self.config)
+        self.assertFalse(revoked.full_access)
+        self.assertFalse(revoked.full_filesystem)
+        self.assertFalse(_path_allowed(self.outside.resolve(), revoked))
+
+    def test_partial_or_other_device_grants_do_not_enable_full_computer_access(self) -> None:
+        with bind_product_execution_provenance(
+            request_id="req-computer-partial",
+            subject_id="user:test",
+            device_id="computer-activation-test",
+            space_id=None,
+            grant_id="grant-partial",
+            action="computer.text_read",
+            actions=frozenset({"computer.text_read"}),
+        ):
+            partial = effective_computer_access_policy(self.config)
+            self.assertFalse(partial.full_access)
+            self.assertFalse(_path_allowed(self.outside.resolve(), partial))
+
+        with bind_product_execution_provenance(
+            request_id="req-computer-other-device",
+            subject_id="user:test",
+            device_id="another-computer",
+            space_id=None,
+            grant_id="grant-other-device",
+            action="computer.terminal_exec",
+            actions=COMPUTER_DEVICE_ACTIONS,
+        ):
+            other_device = effective_computer_access_policy(self.config)
+            self.assertFalse(other_device.full_access)
+            self.assertFalse(_path_allowed(self.outside.resolve(), other_device))
 
     def test_returning_to_bounded_mode_restores_both_allowlists(self) -> None:
         self._update(full_access=True, allowed_roots=[], allowed_applications=[])
