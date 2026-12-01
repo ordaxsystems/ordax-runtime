@@ -23,6 +23,7 @@ NATIVE_SURFACE_DEVICE_ACTIONS = frozenset({
 COMPUTER_DEVICE_ACTIONS = frozenset(
     {
         "computer.access_status",
+        "computer.activity_status",
         "computer.active_window",
         "computer.click",
         "computer.clipboard_read",
