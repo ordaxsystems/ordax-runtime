@@ -231,7 +231,7 @@ def load_computer_access_policy(config) -> ComputerAccessPolicy:
     # the auxiliary Windows Runtime, its HOME defaults or inherited env vars.
     # Until a verified Native policy port exists, report unavailable/denied.
     source = getattr(config, "computer_access_source", "windows-local")
-    if source == "native-unbound":
+    if source in {"native-unbound", "native-windows-dev", "native-desktop"}:
         return ComputerAccessPolicy(
             enabled=False, full_access=False, full_filesystem=False,
             allowed_roots=(), allowed_applications=(),
