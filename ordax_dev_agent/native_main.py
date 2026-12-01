@@ -121,7 +121,7 @@ def self_test() -> dict:
                 actions=(COMPUTER_DEVICE_ACTIONS | DEVICE_BLENDER_ACTIONS
                     | REPOSITORY_CATALOG_DEVICE_ACTIONS),
             ):
-                return execute_activated(action, payload)
+                return registry.execute(action, payload)
         # Validate the frozen entrypoint's canonical action composition, not
         # just the few commands exercised by this offline executable probe.
         # PyInstaller follows those imports without collecting every unrelated
