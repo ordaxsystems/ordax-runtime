@@ -4,10 +4,10 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from ordax_dev_agent.computer_filesystem_actions import (
     _path_allowed,
-    computer_access_management_status,
     effective_computer_access_policy,
     load_computer_access_policy,
     update_computer_access_policy,
@@ -30,18 +30,17 @@ class ComputerFullAccessTests(unittest.TestCase):
         self.outside.mkdir()
         self.app = self.root / "example.exe"
         self.app.write_bytes(b"demo")
+        # Even a legacy local configuration with Full Access enabled is ignored.
         (self.state / "agent-settings.json").write_text(
-            json.dumps(
-                {
-                    "computer_access": {
-                        "enabled": True,
-                        "full_access": False,
-                        "full_filesystem": False,
-                        "allowed_roots": [str(self.allowed)],
-                        "allowed_applications": [],
-                    }
+            json.dumps({
+                "computer_access": {
+                    "enabled": True,
+                    "full_access": True,
+                    "full_filesystem": True,
+                    "allowed_roots": [str(self.allowed), str(self.outside)],
+                    "allowed_applications": [str(self.app)],
                 }
-            ),
+            }),
             encoding="utf-8",
         )
         self.config = AgentConfig(
@@ -57,37 +56,24 @@ class ComputerFullAccessTests(unittest.TestCase):
             device_id="computer-activation-test",
         )
 
-    def _update(self, **changes):
-        before = computer_access_management_status(self.config)
-        payload = {
-            "enabled": before["enabled"],
-            "full_access": before["full_access"],
-            "full_filesystem": before["full_filesystem"],
-            "allowed_roots": before["allowed_roots"],
-            "allowed_applications": before["allowed_applications"],
-            "expected_revision": before["revision"],
-        }
-        payload.update(changes)
-        return update_computer_access_policy(self.config, payload)
-
-    def test_full_access_bypasses_ordax_root_and_application_allowlists(self) -> None:
-        bounded = load_computer_access_policy(self.config)
-        self.assertFalse(_path_allowed(self.outside.resolve(), bounded))
-        self.assertFalse(bounded.application_allowed(self.app))
-
-        updated = self._update(
-            full_access=True,
-            full_filesystem=False,
-            allowed_roots=[],
-            allowed_applications=[],
-        )
-        self.assertTrue(updated["full_access"])
-        full = load_computer_access_policy(self.config)
-        self.assertTrue(_path_allowed(self.outside.resolve(), full))
-        self.assertTrue(full.application_allowed(self.app))
+    def test_local_settings_and_environment_never_activate_computer_access(self) -> None:
+        for env in ({}, {
+            "ORDAX_COMPUTER_ACCESS_ENABLED": "1",
+            "ORDAX_COMPUTER_FULL_ACCESS": "1",
+            "ORDAX_COMPUTER_FULL_FILESYSTEM": "1",
+            "ORDAX_COMPUTER_ALLOWED_ROOTS": str(self.outside),
+            "ORDAX_COMPUTER_ALLOWED_APPLICATIONS": str(self.app),
+        }):
+            with patch.dict("os.environ", env, clear=False):
+                policy = effective_computer_access_policy(self.config)
+            self.assertFalse(policy.enabled)
+            self.assertFalse(policy.full_access)
+            self.assertFalse(policy.full_filesystem)
+            self.assertFalse(_path_allowed(self.outside.resolve(), policy))
+            self.assertFalse(policy.application_allowed(self.app))
+        self.assertFalse(load_computer_access_policy(self.config).enabled)
 
     def test_account_activation_grants_full_device_access_and_revocation_removes_it(self) -> None:
-        # No local Full Access toggle is needed inside a verified full-device dispatch.
         with bind_product_execution_provenance(
             request_id="req-computer-activation",
             subject_id="user:test",
@@ -103,11 +89,9 @@ class ComputerFullAccessTests(unittest.TestCase):
             self.assertTrue(activated.full_filesystem)
             self.assertTrue(_path_allowed(self.outside.resolve(), activated))
             self.assertTrue(activated.application_allowed(self.app))
-            # Runtime state remains protected so credentials and revocation
-            # authority cannot be modified through computer filesystem actions.
+            # Runtime state and Account credentials stay protected from filesystem writes.
             self.assertFalse(_path_allowed(self.state.resolve(), activated))
 
-        # Leaving the authenticated dispatch context is the revocation boundary.
         revoked = effective_computer_access_policy(self.config)
         self.assertFalse(revoked.full_access)
         self.assertFalse(revoked.full_filesystem)
@@ -142,7 +126,6 @@ class ComputerFullAccessTests(unittest.TestCase):
 
     def test_native_desktop_uses_account_grant_not_local_settings_or_environment(self) -> None:
         from dataclasses import replace
-        from unittest.mock import patch
 
         native = replace(self.config, computer_access_source="native-desktop")
         with patch.dict("os.environ", {
@@ -176,28 +159,9 @@ class ComputerFullAccessTests(unittest.TestCase):
         self.assertTrue(_path_allowed(self.outside.resolve(), activated))
         self.assertFalse(_path_allowed(self.state.resolve(), activated))
 
-    def test_returning_to_bounded_mode_restores_both_allowlists(self) -> None:
-        self._update(full_access=True, allowed_roots=[], allowed_applications=[])
-        self._update(
-            full_access=False,
-            full_filesystem=False,
-            allowed_roots=[str(self.allowed)],
-            allowed_applications=[],
-        )
-        bounded = load_computer_access_policy(self.config)
-        self.assertFalse(_path_allowed(self.outside.resolve(), bounded))
-        self.assertFalse(bounded.application_allowed(self.app))
-
-    def test_full_filesystem_alone_does_not_disable_application_allowlist(self) -> None:
-        self._update(
-            full_access=False,
-            full_filesystem=True,
-            allowed_roots=[],
-            allowed_applications=[],
-        )
-        policy = load_computer_access_policy(self.config)
-        self.assertTrue(_path_allowed(self.outside.resolve(), policy))
-        self.assertFalse(policy.application_allowed(self.app))
+    def test_local_permission_mutation_is_removed(self) -> None:
+        with self.assertRaisesRegex(PermissionError, "OrdaX Account device activation"):
+            update_computer_access_policy(self.config, {"enabled": True, "full_access": True})
 
 
 if __name__ == "__main__":
