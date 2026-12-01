@@ -69,7 +69,7 @@ class ComputerFilesystemActionsTests(unittest.TestCase):
                 return original(action, payload)
         registry.execute = execute
 
-    def test_policy_status_and_escape_rejection(self):
+    def test_policy_status_and_full_device_access(self):
         status = self.registry.execute("computer.access_status", {})
         self.assertTrue(status.ok)
         self.assertTrue(status.data["enabled"])
