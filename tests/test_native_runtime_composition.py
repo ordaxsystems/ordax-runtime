@@ -698,6 +698,13 @@ class NativeRuntimeCompositionTests(unittest.TestCase):
         plane.recover_pending_reports.return_value = 0
         plane.pair_if_needed.return_value = False
         plane.claim_next_job.side_effect = lambda: jobs.pop(0) if jobs else None
+        busy_heartbeat_observed = threading.Event()
+
+        def observe_heartbeat(*_args, **kwargs):
+            if kwargs.get("status") == "busy":
+                busy_heartbeat_observed.set()
+
+        plane.heartbeat.side_effect = observe_heartbeat
         handlers = {}
         completions = []
         completions_lock = threading.Lock()
@@ -712,6 +719,10 @@ class NativeRuntimeCompositionTests(unittest.TestCase):
                 maximum_active[0] = max(maximum_active[0], active[0])
             try:
                 rendezvous.wait()
+                # Keep both jobs active until the main loop has a chance to
+                # publish the coalesced busy heartbeat. This tests the state
+                # transition, not host scheduler latency between two sleeps.
+                busy_heartbeat_observed.wait(timeout=2.0)
                 time.sleep(0.08)
                 if action == "computer.processes":
                     return ActionResult(False, "planned independent failure")
@@ -754,6 +765,10 @@ class NativeRuntimeCompositionTests(unittest.TestCase):
         self.assertCountEqual(
             completions,
             [("parallel-fail", False), ("parallel-ok", True)],
+        )
+        self.assertTrue(
+            busy_heartbeat_observed.is_set(),
+            "busy heartbeat must be published while both jobs remain active",
         )
         busy_heartbeats = [
             call for call in plane.heartbeat.call_args_list

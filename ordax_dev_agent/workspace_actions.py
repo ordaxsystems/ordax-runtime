@@ -150,8 +150,18 @@ class WorkspaceActions:
                 continue
             seen.add(identity)
             visible.append(card)
+
+        # Memory may retain a project selected by another host or an older
+        # registry. The catalog is the authority for what is currently
+        # registered and usable on this device, so never publish an active
+        # slug unless that exact project survived directory/Git validation.
+        visible_active_slug = next(
+            (str(card.get("slug")) for card in visible
+             if card.get("slug") == active_slug),
+            None,
+        )
         return ActionResult(True, "repository catalog ready", {
-            "active_project": active_slug or None,
+            "active_project": visible_active_slug,
             "projects": visible,
         })
 
