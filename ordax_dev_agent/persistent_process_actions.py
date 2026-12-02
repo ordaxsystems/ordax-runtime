@@ -20,6 +20,79 @@ from .process_environment import native_private_worker_command
 from .persistent_worker_generation import installed_worker, installed_worker_launch_guard, WorkerLaunchGuardError
 
 
+_MISSION_LABEL_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}")
+_MISSION_SPEC_SCHEMA = "ordax.long-mission/1"
+
+
+def _mission_text(value: Any, maximum: int) -> bool:
+    return (
+        isinstance(value, str)
+        and 1 <= len(value.strip()) <= maximum
+        and not any(ord(character) < 32 or ord(character) == 127
+                       or 0xD800 <= ord(character) <= 0xDFFF for character in value)
+    )
+
+
+def _parse_mission_spec(raw: str, mission_id: str) -> dict[str, Any] | None:
+    """Validate the descriptive mission manifest without creating a second store."""
+    if not raw:
+        return None
+    if not mission_id:
+        raise ValueError("ORDAX_MISSION_SPEC requires ORDAX_MISSION_ID")
+    if len(raw.encode("utf-8")) > 8192:
+        raise ValueError("ORDAX_MISSION_SPEC exceeds 8192 UTF-8 bytes")
+    try:
+        value = json.loads(raw)
+    except json.JSONDecodeError as error:
+        raise ValueError("ORDAX_MISSION_SPEC must be valid JSON") from error
+    if not isinstance(value, dict) or set(value) != {
+        "schema", "objective", "scope", "completion_criteria", "steps",
+    }:
+        raise ValueError("ORDAX_MISSION_SPEC has an invalid object shape")
+    if value.get("schema") != _MISSION_SPEC_SCHEMA:
+        raise ValueError(f"ORDAX_MISSION_SPEC schema must be {_MISSION_SPEC_SCHEMA}")
+    if not _mission_text(value.get("objective"), 1000):
+        raise ValueError("mission objective must be 1..1000 characters")
+    if not _mission_text(value.get("scope"), 1000):
+        raise ValueError("mission scope must be 1..1000 characters")
+    criteria = value.get("completion_criteria")
+    if (not isinstance(criteria, list) or not 1 <= len(criteria) <= 20
+        or not all(_mission_text(item, 320) for item in criteria)):
+        raise ValueError("mission completion_criteria must contain 1..20 bounded strings")
+    steps = value.get("steps")
+    if not isinstance(steps, list) or not 1 <= len(steps) <= 40:
+        raise ValueError("mission steps must contain 1..40 entries")
+    normalized_steps: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for step in steps:
+        if not isinstance(step, dict) or set(step) != {"id", "title", "completion_criteria"}:
+            raise ValueError("each mission step requires id, title and completion_criteria")
+        step_id = step.get("id")
+        title = step.get("title")
+        step_criteria = step.get("completion_criteria")
+        if (not isinstance(step_id, str) or _MISSION_LABEL_PATTERN.fullmatch(step_id) is None
+            or step_id in seen):
+            raise ValueError("mission step ids must be unique safe labels")
+        if not _mission_text(title, 160):
+            raise ValueError("mission step title must be 1..160 characters")
+        if (not isinstance(step_criteria, list) or not 1 <= len(step_criteria) <= 8
+            or not all(_mission_text(item, 320) for item in step_criteria)):
+            raise ValueError("each mission step must have 1..8 bounded completion criteria")
+        seen.add(step_id)
+        normalized_steps.append({
+            "id": step_id,
+            "title": title.strip(),
+            "completion_criteria": [item.strip() for item in step_criteria],
+        })
+    return {
+        "schema": _MISSION_SPEC_SCHEMA,
+        "objective": value["objective"].strip(),
+        "scope": value["scope"].strip(),
+        "completion_criteria": [item.strip() for item in criteria],
+        "steps": normalized_steps,
+    }
+
+
 @dataclass(frozen=True)
 class _DeviceProcessScope:
     """Device namespace; never masquerades as a GitHub project or Space."""
@@ -454,6 +527,22 @@ class PersistentProcessActions:
             return ActionResult(False, "ORDAX_MISSION_PROJECT must be a safe label of 1..80 characters")
         if mission_project and not mission_id:
             return ActionResult(False, "ORDAX_MISSION_PROJECT requires ORDAX_MISSION_ID")
+        try:
+            mission_definition = _parse_mission_spec(env.get("ORDAX_MISSION_SPEC", ""), mission_id)
+        except ValueError as error:
+            return ActionResult(False, str(error))
+
+        # Product AgentJob injects this from the authenticated queue envelope;
+        # it is not an MCP argument and cannot be chosen by the model.
+        raw_request_id = payload.get("_ordax_product_request_id")
+        request_id = ""
+        if raw_request_id is not None:
+            try:
+                request_id = str(uuid.UUID(raw_request_id))
+            except (AttributeError, TypeError, ValueError) as error:
+                return ActionResult(False, "Product request id must be a canonical UUID")
+            if request_id != raw_request_id:
+                return ActionResult(False, "Product request id must be a canonical UUID")
 
         command = list(argv)
         resolved = shutil.which(command[0])
@@ -534,9 +623,18 @@ class PersistentProcessActions:
             ),
             "argv": argv,
             **({"task_title": task_title} if task_title else {}),
-            **({"mission": {"id": mission_id, "project_label": mission_project}} if mission_id else {}),
+            **({
+                "mission": {
+                    "id": mission_id,
+                    "project_label": mission_project,
+                    **({"definition": mission_definition} if mission_definition else {}),
+                }
+            } if mission_id else {}),
+            **({"request_id": request_id} if request_id else {}),
             "log_path": str(log_path),
             "started_at_unix": time.time(),
+            "heartbeat_at_unix": time.time(),
+            "last_activity_at_unix": time.time(),
         }
         temp = state_path.with_suffix(".tmp")
         temp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -706,16 +804,22 @@ class PersistentProcessActions:
                 step, total = item.get("step"), item.get("total")
                 stage, status = item.get("stage"), item.get("status")
                 summary, resume_ref = item.get("summary", ""), item.get("resume_ref", "")
+                step_id = item.get("step_id", "")
+                idempotency_key = item.get("idempotency_key", "")
                 if (
                     type(step) is not int or type(total) is not int
                     or not 0 <= step <= total <= 100000 or total == 0
-                    or status not in ("running", "blocked", "failed", "completed")
+                    or status not in ("running", "waiting", "blocked", "failed", "completed")
                     or not isinstance(stage, str) or not 1 <= len(stage) <= 80
                     or any(ord(ch) < 32 for ch in stage)
                     or not isinstance(summary, str) or len(summary) > 160
                     or any(ord(ch) < 32 for ch in summary)
                     or not isinstance(resume_ref, str) or len(resume_ref) > 160
                     or any(ord(ch) < 32 for ch in resume_ref)
+                    or not isinstance(step_id, str) or len(step_id) > 80
+                    or (step_id and _MISSION_LABEL_PATTERN.fullmatch(step_id) is None)
+                    or not isinstance(idempotency_key, str) or len(idempotency_key) > 80
+                    or (idempotency_key and _MISSION_LABEL_PATTERN.fullmatch(idempotency_key) is None)
                 ):
                     continue
             except (ValueError, TypeError):
@@ -723,9 +827,99 @@ class PersistentProcessActions:
             latest = {
                 "step": step, "total": total, "stage": stage, "status": status,
                 "summary": summary, "resume_ref": resume_ref,
+                **({"step_id": step_id} if step_id else {}),
+                **({"idempotency_key": idempotency_key} if idempotency_key else {}),
                 "source": "unverified_child_stdout",
             }
         return latest
+
+    @staticmethod
+    def _mission_lifecycle(
+        state: dict[str, Any], checkpoint: dict[str, Any] | None,
+        *, manifest_complete: bool | None = None,
+    ) -> str:
+        process_state = str(state.get("state") or "unknown")
+        checkpoint_state = checkpoint.get("status") if isinstance(checkpoint, dict) else None
+        if process_state == "starting":
+            return "queued"
+        if process_state == "failed" or checkpoint_state == "failed":
+            return "failed"
+        if process_state in {"stopped", "stale"} or checkpoint_state == "blocked":
+            return "blocked"
+        if checkpoint_state == "waiting":
+            return "waiting"
+        if process_state in {"running", "stopping"}:
+            return "waiting" if checkpoint_state == "completed" else "running"
+        if process_state == "exited":
+            if state.get("returncode") != 0:
+                return "failed"
+            return "completed" if checkpoint_state == "completed" and manifest_complete is not False else "waiting"
+        return "waiting"
+
+    def _mission_view(
+        self, project: Any, state: dict[str, Any], checkpoint: dict[str, Any] | None,
+        *, compact: bool = False,
+    ) -> dict[str, Any] | None:
+        raw = state.get("mission")
+        if not isinstance(raw, dict) or not isinstance(raw.get("id"), str):
+            return None
+        process_id = str(state.get("process_id") or "")
+        scope = ({"kind": "device", "device_id": state.get("device_id")}
+                 if state.get("scope_kind") == "device"
+                 else {"kind": "project", "project": state.get("project")})
+        try:
+            activity = float(state.get("last_activity_at_unix") or self._process_log_path(
+                project, process_id,
+            ).stat().st_mtime)
+        except (OSError, TypeError, ValueError):
+            activity = state.get("started_at_unix")
+        heartbeat = (state.get("heartbeat_at_unix") or state.get("running_at_unix")
+                     or state.get("manager_ready_at_unix") or state.get("started_at_unix"))
+        definition = raw.get("definition")
+        manifest_match: bool | None = None
+        manifest_complete: bool | None = None
+        if isinstance(definition, dict) and checkpoint is not None:
+            steps = definition.get("steps", [])
+            step = checkpoint.get("step")
+            step_id = checkpoint.get("step_id")
+            manifest_match = (
+                isinstance(steps, list)
+                and type(step) is int and 1 <= step <= len(steps)
+                and checkpoint.get("total") == len(steps)
+                and isinstance(step_id, str)
+                and isinstance(steps[step - 1], dict)
+                and steps[step - 1].get("id") == step_id
+            )
+            manifest_complete = (
+                manifest_match is True
+                and step == len(steps)
+                and checkpoint.get("status") == "completed"
+            )
+        status = self._mission_lifecycle(
+            state, checkpoint, manifest_complete=manifest_complete,
+        )
+        view: dict[str, Any] = {
+            "id": raw["id"], "project_label": raw.get("project_label", ""),
+            "status": status, "scope": scope, "process_id": process_id,
+            "heartbeat_at_unix": heartbeat, "last_activity_at_unix": activity,
+            "verification_required": status == "completed",
+        }
+        if isinstance(state.get("request_id"), str):
+            view["request_id"] = state["request_id"]
+        if isinstance(definition, dict):
+            view["objective"] = definition.get("objective")
+            view["scope_description"] = definition.get("scope")
+            if compact:
+                view["step_count"] = len(definition.get("steps", []))
+            else:
+                view["definition"] = definition
+        if checkpoint is not None:
+            progress = dict(checkpoint)
+            if isinstance(definition, dict):
+                progress["manifest_match"] = manifest_match is True
+                progress["terminal_checkpoint_valid"] = manifest_complete is True
+            view["progress"] = progress
+        return view
 
     def process_status(self, payload: dict[str, Any]) -> ActionResult:
         return self._process_status_scoped(payload, self._project(payload))
@@ -735,11 +929,13 @@ class PersistentProcessActions:
 
     def _process_status_scoped(self, payload: dict[str, Any], project: Any) -> ActionResult:
         process_id = str(payload.get("process_id") or "")
-        state = self._public_process_state(self._load_process_state(project, process_id))
+        raw_state = self._load_process_state(project, process_id)
+        state = self._public_process_state(raw_state)
         if isinstance(state.get("mission"), dict):
             checkpoint = self._latest_mission_checkpoint(project, process_id)
             if checkpoint is not None:
                 state["latest_checkpoint"] = checkpoint
+            state["mission"] = self._mission_view(project, state, checkpoint)
         return ActionResult(True, "persistent process status ready", state)
 
     def process_list(self, payload: dict[str, Any]) -> ActionResult:
@@ -815,13 +1011,12 @@ class PersistentProcessActions:
                 "ended_at_unix": state.get("ended_at_unix"),
                 "ownership_valid": state.get("ownership_valid", False),
             }
+            if isinstance(state.get("request_id"), str):
+                result["request_id"] = state["request_id"]
             mission = state.get("mission")
             if isinstance(mission, dict) and isinstance(mission.get("id"), str):
-                result["mission"] = {
-                    "id": mission["id"],
-                    "project_label": mission.get("project_label", ""),
-                }
                 checkpoint = self._latest_mission_checkpoint(project, state["process_id"])
+                result["mission"] = self._mission_view(project, state, checkpoint, compact=True)
                 if checkpoint is not None:
                     result["latest_checkpoint"] = checkpoint
             return result

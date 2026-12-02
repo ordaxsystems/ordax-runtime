@@ -20,6 +20,9 @@ WINDOWS_CHILD_TREE_STOP_TIMEOUT_SECONDS = 15
 # Bound idle journal I/O while retaining a short input handoff latency.
 PERSISTENT_PROCESS_STDIN_POLL_INTERVAL_SECONDS = 0.05
 PERSISTENT_PROCESS_STDIN_MAX_IDLE_POLL_INTERVAL_SECONDS = 0.2
+# The existing supervisor writes a durable heartbeat while its child runs;
+# this is not a separate poller, service or scheduler.
+PERSISTENT_PROCESS_HEARTBEAT_INTERVAL_SECONDS = 15.0
 
 
 def atomic_json(path: Path, payload: dict) -> None:
@@ -235,6 +238,32 @@ class ProcessRuntime:
         except Exception:
             pass
 
+    def _last_log_activity(self, fallback: float) -> float:
+        try:
+            observed = self.log_path.stat().st_mtime
+        except OSError:
+            return fallback
+        try:
+            previous = float(self._state.get("last_activity_at_unix") or 0)
+        except (TypeError, ValueError):
+            previous = 0.0
+        return max(previous, observed)
+
+    def _wait_for_child(self) -> int:
+        """Wait on the current child and refresh its receipt heartbeat in-place."""
+        child = self.child
+        if child is None:
+            raise RuntimeError("persistent process child is not initialized")
+        while True:
+            try:
+                return int(child.wait(timeout=PERSISTENT_PROCESS_HEARTBEAT_INTERVAL_SECONDS))
+            except subprocess.TimeoutExpired:
+                now = time.time()
+                self.update(
+                    heartbeat_at_unix=now,
+                    last_activity_at_unix=self._last_log_activity(now),
+                )
+
     def _pump_stdin(self) -> None:
         position = 0
         poll_interval = PERSISTENT_PROCESS_STDIN_POLL_INTERVAL_SECONDS
@@ -335,10 +364,13 @@ class ProcessRuntime:
                 log.write(f"[ORDAX] start failed: {type(error).__name__}: {error}\n")
                 return 127
 
+            started_at = time.time()
             self.update(
                 state="running",
                 child_pid=self.child.pid,
-                running_at_unix=time.time(),
+                running_at_unix=started_at,
+                heartbeat_at_unix=started_at,
+                last_activity_at_unix=self._last_log_activity(started_at),
                 **windows_child_identity(self.child),
                 **windows_launcher_job_proof(self.child),
             )
@@ -351,12 +383,15 @@ class ProcessRuntime:
             signal.signal(signal.SIGTERM, self.stop)
             if hasattr(signal, "SIGINT"):
                 signal.signal(signal.SIGINT, self.stop)
-            returncode = int(self.child.wait())
+            returncode = self._wait_for_child()
+            ended_at = time.time()
             final_state = "stopped" if self._stopping else ("exited" if returncode == 0 else "failed")
             self.update(
                 state=final_state,
                 returncode=returncode,
-                ended_at_unix=time.time(),
+                ended_at_unix=ended_at,
+                heartbeat_at_unix=ended_at,
+                last_activity_at_unix=self._last_log_activity(ended_at),
             )
             log.write(f"[ORDAX] process ended with code {returncode}\n")
             return returncode
