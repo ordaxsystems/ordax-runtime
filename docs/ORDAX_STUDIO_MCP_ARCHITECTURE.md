@@ -10,10 +10,13 @@ outro aplicativo Studio.
 | Responsabilidade | Owner canônico | Contrato |
 | --- | --- | --- |
 | Interface portátil, projetos, assistente e assets do Studio | `ordaxsystems/ordax-apps/apps/studio` | Host Bridge / App SDK |
+| Forge App/Core, Forge Git, Pages, Tasks e Forge MCP | `ordaxsystems/forge` | Forge App contract `ordax.forge/1`, authority `none` |
 | Device Agent, Computer Control, Blender/Unity, Git, action executor | `ordaxsystems/ordax-runtime` | Ações tipadas + política local |
 | MCP remoto, OAuth, grants remotos, auditoria e filas Product | `ordaxsystems/ordax-platform` | Product MCP / PostgreSQL |
 | Execução e ports do host no OrdaX OS | `ordaxsystems/ordax-os` | App SDK publicado |
 | Integração com ChatGPT/Grok | Conector externo do Control Plane | Adapter de provider sem authority |
+
+A propriedade do Forge é independente da do Studio: `ordaxsystems/forge` mantém o código, contrato de ferramentas, projetos, Tasks, Pages e recibos do produto Forge. O contrato `ordax.forge/1` descreve ferramentas, mas declara `authority: none`; OAuth e grants remotos continuam na Platform e execução nativa/controle de computador continua no Runtime. A integração ChatGPT alvo projeta as ferramentas Forge dentro da sessão canônica OrdaX MCP, sem registrar um segundo MCP externo.
 
 ## Pontos MCP no Runtime (não confundir com executores)
 
