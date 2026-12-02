@@ -26,6 +26,12 @@ No Device `DESKTOP-4UFL03B`, a ferramenta real `computer_process_start` gerou o 
 
 ### Contrato `ordax.long-mission/1`
 
+**Idempotência de início e retomada:** o Runtime serializa o início por escopo + `mission_id` usando o lock OS-released já existente. Um processo ativo ou não reconciliado bloqueia uma segunda execução e devolve o `process_id` original. O `mission_id` continua sendo uma etiqueta estável, não uma chave de banco nem autorização; históricos de processos de uma mesma missão permanecem no recibo de cada processo.
+
+Depois de um processo terminal, uma continuação só é aceita se reutilizar o mesmo `mission_id`, o manifesto validado original e os dois valores exatos do último checkpoint válido: `ORDAX_MISSION_RESUME_REF` e `ORDAX_MISSION_IDEMPOTENCY_KEY`. O novo recibo registra `resume.from_process_id`, `resume_ref`, `idempotency_key`, etapa e `step_id`. Missões concluídas, manifesto divergente, checkpoint incompatível ou token ausente/incorreto são recusados antes do spawn.
+
+O Runtime **não reinicia automaticamente argv arbitrário** após falha ou reboot: não consegue provar que efeitos externos de um comando genérico são idempotentes. O executor da missão deve honrar os tokens, verificar efeitos já realizados e retomar apenas a etapa pendente. `ordax_action_status` terminal `succeeded` para `computer.process_start` significa que o pedido de início foi aceito; o estado atual da missão é obtido pelo mesmo `process_id` via `computer_process_status`. Heartbeat prova vida do supervisor, não progresso funcional.
+
 O processo supervisionado continua sendo a unidade de execução e seu recibo
 JSON a fonte de recuperação local. Não há outro Task Store, worker, scheduler
 ou poller. Em chamadas Product autenticadas, o Runtime copia o `AgentJob.id`

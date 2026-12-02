@@ -182,6 +182,191 @@ class LongMissionTests(unittest.TestCase):
             self.assertFalse(invalid_status.data["mission"]["progress"]["manifest_match"])
             self.assertFalse(invalid_status.data["mission"]["progress"]["terminal_checkpoint_valid"])
 
+    def test_same_mission_id_refuses_duplicate_live_process(self):
+        mission_id = "long-mission-single-active"
+        payload = {
+            "argv": [sys.executable, "-u", "-c", (
+                "import pathlib,time\n"
+                "release=pathlib.Path('release-child')\n"
+                "deadline=time.time()+20\n"
+                "while not release.exists() and time.time()<deadline:\n"
+                " time.sleep(0.05)\n"
+            )],
+            "cwd": str(self.root),
+            "wait_seconds": 0.2,
+            "env": {
+                "ORDAX_TASK_TITLE": "Single active mission regression",
+                "ORDAX_MISSION_ID": mission_id,
+            },
+        }
+        job = AgentJob(id=REQUEST_ID, action="computer.process_start", payload=payload)
+        with patch(
+            "ordax_dev_agent.computer_filesystem_actions.load_computer_access_policy",
+            return_value=SimpleNamespace(enabled=True, full_access=True),
+        ):
+            started = self.registry.execute("computer.process_start", job.action_payload())
+            self.assertTrue(started.ok, started.summary)
+            process_id = started.data["process_id"]
+
+            duplicate = self.registry.execute("computer.process_start", job.action_payload())
+            self.assertFalse(duplicate.ok)
+            self.assertEqual(duplicate.data["mission_id"], mission_id)
+            self.assertEqual(duplicate.data["process_id"], process_id)
+            self.assertTrue(duplicate.data["recovery_required"])
+
+            status = self.registry.execute(
+                "computer.process_status", {"process_id": process_id},
+            )
+            self.assertTrue(status.ok, status.summary)
+            self.assertTrue(status.data["running"])
+            self.assertEqual(status.data["mission"]["id"], mission_id)
+
+            (self.root / "release-child").write_text("go", encoding="utf-8")
+            manager = getattr(self.registry, "_persistent_process_handles", {}).get(process_id)
+            if manager is not None:
+                manager.wait(timeout=15)
+
+    def test_terminal_mission_resume_requires_matching_checkpoint_tokens(self):
+        mission_id = "long-mission-resume-contract"
+        spec = mission_spec()
+        previous_id = "77777777-7777-4777-8777-777777777777"
+        with patch(
+            "ordax_dev_agent.computer_filesystem_actions.load_computer_access_policy",
+            return_value=SimpleNamespace(enabled=True, full_access=True),
+        ):
+            scope = self.registry._device_process_scope()
+        checkpoint = {
+            "step": 1,
+            "total": 1,
+            "stage": "verify",
+            "status": "failed",
+            "step_id": "verify",
+            "summary": "retryable step failed",
+            "resume_ref": "resume:verify-v1",
+            "idempotency_key": "verify-once",
+        }
+        previous = {
+            "schema_version": 1,
+            "process_id": previous_id,
+            "scope_kind": "device",
+            "device_id": DEVICE_ID,
+            "state": "failed",
+            "returncode": 1,
+            "started_at_unix": time.time() - 5,
+            "ended_at_unix": time.time(),
+            "mission": {
+                "id": mission_id,
+                "project_label": "ordax-runtime",
+                "definition": spec,
+            },
+        }
+        previous_state_path = self.registry._process_state_path(scope, previous_id)
+        previous_state_path.parent.mkdir(parents=True, exist_ok=True)
+        previous_state_path.write_text(json.dumps(previous), encoding="utf-8")
+        previous_log_path = self.registry._process_log_path(scope, previous_id)
+        previous_log_path.write_text(
+            "ORDAX_MISSION_CHECKPOINT|" + json.dumps(checkpoint) + "\n",
+            encoding="utf-8",
+        )
+
+        base_env = {
+            "ORDAX_TASK_TITLE": "Checkpoint-bound mission resume",
+            "ORDAX_MISSION_ID": mission_id,
+            "ORDAX_MISSION_PROJECT": "ordax-runtime",
+            "ORDAX_MISSION_SPEC": json.dumps(spec),
+        }
+        payload = {
+            "argv": [sys.executable, "-u", "-c", "print('resume child accepted')"],
+            "cwd": str(self.root),
+            "wait_seconds": 0.2,
+            "env": dict(base_env),
+        }
+        with patch(
+            "ordax_dev_agent.computer_filesystem_actions.load_computer_access_policy",
+            return_value=SimpleNamespace(enabled=True, full_access=True),
+        ):
+            missing = self.registry.execute("computer.process_start", payload)
+            self.assertFalse(missing.ok)
+
+            wrong = {**payload, "env": {
+                **base_env,
+                "ORDAX_MISSION_RESUME_REF": "resume:wrong",
+                "ORDAX_MISSION_IDEMPOTENCY_KEY": "verify-once",
+            }}
+            rejected = self.registry.execute("computer.process_start", wrong)
+            self.assertFalse(rejected.ok)
+
+            resumable = {**payload, "env": {
+                **base_env,
+                "ORDAX_MISSION_RESUME_REF": "resume:verify-v1",
+                "ORDAX_MISSION_IDEMPOTENCY_KEY": "verify-once",
+            }}
+            started = self.registry.execute("computer.process_start", resumable)
+            self.assertTrue(started.ok, started.summary)
+            self.assertNotEqual(started.data["process_id"], previous_id)
+            self.assertEqual(started.data["mission"]["resume"]["from_process_id"], previous_id)
+            self.assertEqual(started.data["mission"]["resume"]["resume_ref"], "resume:verify-v1")
+            self.assertEqual(started.data["mission"]["resume"]["idempotency_key"], "verify-once")
+
+            manager = getattr(self.registry, "_persistent_process_handles", {}).get(
+                started.data["process_id"],
+            )
+            if manager is not None:
+                manager.wait(timeout=30)
+
+    def test_completed_mission_cannot_be_replayed(self):
+        mission_id = "long-mission-no-replay"
+        spec = mission_spec()
+        previous_id = "88888888-8888-4888-8888-888888888888"
+        with patch(
+            "ordax_dev_agent.computer_filesystem_actions.load_computer_access_policy",
+            return_value=SimpleNamespace(enabled=True, full_access=True),
+        ):
+            scope = self.registry._device_process_scope()
+        previous_state_path = self.registry._process_state_path(scope, previous_id)
+        previous_state_path.parent.mkdir(parents=True, exist_ok=True)
+        previous = {
+            "schema_version": 1,
+            "process_id": previous_id,
+            "scope_kind": "device",
+            "device_id": DEVICE_ID,
+            "state": "exited",
+            "returncode": 0,
+            "started_at_unix": time.time() - 5,
+            "ended_at_unix": time.time(),
+            "mission": {
+                "id": mission_id,
+                "project_label": "ordax-runtime",
+                "definition": spec,
+            },
+        }
+        previous_state_path.write_text(json.dumps(previous), encoding="utf-8")
+        checkpoint = {
+            "step": 1, "total": 1, "stage": "final", "status": "completed",
+            "step_id": "verify", "summary": "terminal validated",
+            "resume_ref": "final:verify", "idempotency_key": "verify-final",
+        }
+        self.registry._process_log_path(scope, previous_id).write_text(
+            "ORDAX_MISSION_CHECKPOINT|" + json.dumps(checkpoint) + "\n",
+            encoding="utf-8",
+        )
+        payload = {
+            "argv": [sys.executable, "-u", "-c", "print('must not replay')"],
+            "cwd": str(self.root),
+            "env": {
+                "ORDAX_MISSION_ID": mission_id,
+                "ORDAX_MISSION_SPEC": json.dumps(spec),
+            },
+        }
+        with patch(
+            "ordax_dev_agent.computer_filesystem_actions.load_computer_access_policy",
+            return_value=SimpleNamespace(enabled=True, full_access=True),
+        ):
+            replay = self.registry.execute("computer.process_start", payload)
+        self.assertFalse(replay.ok)
+        self.assertEqual(replay.data["status"], "completed")
+        self.assertEqual(replay.data["process_id"], previous_id)
+
     def test_mission_lifecycle_requires_terminal_receipt_and_checkpoint(self):
         lifecycle = ActionRegistry._mission_lifecycle
         self.assertEqual(lifecycle({"state": "starting"}, None), "queued")

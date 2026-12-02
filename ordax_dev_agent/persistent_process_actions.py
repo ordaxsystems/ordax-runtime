@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .models import ActionResult
+from .execution_lock import ExecutionLock
 from .persistent_process_runtime import WINDOWS_CHILD_TREE_STOP_TIMEOUT_SECONDS, windows_pid_created_at_unix
 from .process_environment import native_private_worker_command
 from .persistent_worker_generation import installed_worker, installed_worker_launch_guard, WorkerLaunchGuardError
@@ -477,16 +478,161 @@ class PersistentProcessActions:
     def computer_process_start(self, payload: dict[str, Any]) -> ActionResult:
         return self._process_start_scoped(payload, self._device_process_scope())
 
-    def _process_start_scoped(self, payload: dict[str, Any], project: Any) -> ActionResult:
-        # Only installation switching is exclusive; independent starts hold
-        # compatible shared handles through the existing launch handshake.
+    def _mission_active_start_conflict(
+        self, project: Any, mission_id: str,
+    ) -> ActionResult | None:
+        """Fail closed when a mission already has a live or unreconciled process."""
+        root = self._process_root(project)
+        if not root.is_dir():
+            return None
+        active_states = {"starting", "running", "stopping"}
+        for path in root.glob("*.json"):
+            try:
+                state = json.loads(path.read_text(encoding="utf-8"))
+                if not isinstance(state, dict):
+                    continue
+                process_id = str(state.get("process_id") or "")
+                mission = state.get("mission")
+                if (
+                    path.stem != process_id
+                    or not self._scope_identity_matches(project, state)
+                    or not isinstance(mission, dict)
+                    or mission.get("id") != mission_id
+                    or state.get("state") not in active_states
+                ):
+                    continue
+                public = self._public_process_state(state)
+                # A dead/stale supervisor is not proof that its child effects
+                # stopped. Require recovery/readback instead of starting a twin.
+                return ActionResult(False, "mission already has an active or unreconciled process", {
+                    "mission_id": mission_id,
+                    "process_id": process_id,
+                    **({"request_id": state["request_id"]} if isinstance(state.get("request_id"), str) else {}),
+                    "state": public.get("state"),
+                    "running": bool(public.get("running")),
+                    "ownership_valid": bool(public.get("ownership_valid")),
+                    "recovery_required": True,
+                })
+            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                continue
+        return None
+
+    def _mission_resume_preflight(
+        self, project: Any, mission_id: str, env: dict[str, str],
+    ) -> tuple[dict[str, Any] | None, ActionResult | None]:
+        """Require exact checkpoint and idempotency tokens before mission replay."""
+        root = self._process_root(project)
+        terminal: list[dict[str, Any]] = []
+        for path in root.glob("*.json") if root.is_dir() else ():
+            try:
+                state = json.loads(path.read_text(encoding="utf-8"))
+                mission = state.get("mission") if isinstance(state, dict) else None
+                process_id = str(state.get("process_id") or "") if isinstance(state, dict) else ""
+                if (
+                    path.stem == process_id
+                    and self._scope_identity_matches(project, state)
+                    and isinstance(mission, dict)
+                    and mission.get("id") == mission_id
+                    and state.get("state") in {"exited", "failed", "stopped"}
+                ):
+                    terminal.append(state)
+            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                continue
+        resume_ref = env.get("ORDAX_MISSION_RESUME_REF", "")
+        idempotency_key = env.get("ORDAX_MISSION_IDEMPOTENCY_KEY", "")
+        if bool(resume_ref) != bool(idempotency_key):
+            return None, ActionResult(False, "mission resume requires both checkpoint resume_ref and idempotency_key")
+        if not terminal:
+            if resume_ref:
+                return None, ActionResult(False, "mission resume checkpoint was not found in existing receipts")
+            return None, None
+
+        previous = max(
+            terminal,
+            key=lambda value: (float(value.get("started_at_unix") or 0), str(value.get("process_id") or "")),
+        )
+        previous_id = str(previous.get("process_id") or "")
+        previous_mission = previous.get("mission") or {}
+        definition = previous_mission.get("definition")
+        checkpoint = self._latest_mission_checkpoint(project, previous_id)
+        previous_view = self._mission_view(project, previous, checkpoint)
+        if previous_view and previous_view.get("status") == "completed":
+            return None, ActionResult(False, "mission already completed; refusing replay", {
+                "mission_id": mission_id, "process_id": previous_id, "status": "completed",
+            })
+        if not isinstance(definition, dict):
+            return None, ActionResult(False, "mission resume requires the original validated manifest")
         try:
+            current = _parse_mission_spec(env.get("ORDAX_MISSION_SPEC", ""), mission_id)
+        except ValueError as error:
+            return None, ActionResult(False, str(error))
+        if current != definition:
+            return None, ActionResult(False, "mission resume manifest differs from the original")
+        if not isinstance(checkpoint, dict) or checkpoint.get("status") == "completed":
+            return None, ActionResult(False, "mission has no pending checkpoint to resume")
+        if previous_view and previous_view.get("progress", {}).get("manifest_match") is not True:
+            return None, ActionResult(False, "mission checkpoint does not match its ordered step manifest")
+        expected_ref = checkpoint.get("resume_ref")
+        expected_key = checkpoint.get("idempotency_key")
+        if (
+            not isinstance(expected_ref, str) or not expected_ref
+            or not isinstance(expected_key, str)
+            or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", expected_key) is None
+        ):
+            return None, ActionResult(False, "mission checkpoint lacks safe resume_ref/idempotency_key")
+        if resume_ref != expected_ref or idempotency_key != expected_key:
+            return None, ActionResult(False, "mission resume tokens do not match the latest valid checkpoint")
+        return {
+            "from_process_id": previous_id,
+            "resume_ref": expected_ref,
+            "idempotency_key": expected_key,
+            "step": checkpoint.get("step"),
+            "step_id": checkpoint.get("step_id"),
+        }, None
+
+    def _process_start_scoped(self, payload: dict[str, Any], project: Any) -> ActionResult:
+        # A named mission is serialized with the existing OS-released resource
+        # lock. The lock is held through receipt discovery and spawn handshake,
+        # preventing concurrent duplicate starts across Runtime processes.
+        env = payload.get("env")
+        mission_id = env.get("ORDAX_MISSION_ID", "") if isinstance(env, dict) else ""
+        mission_lock = None
+        if isinstance(mission_id, str) and re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", mission_id,
+        ):
+            scope_key = (
+                f"device:{project.device_id}"
+                if isinstance(project, _DeviceProcessScope)
+                else f"project:{project.slug}"
+            )
+            mission_lock = ExecutionLock(
+                Path(self.config.state_dir),
+                f"mission-start:{scope_key}:{mission_id}",
+            )
+            if not mission_lock.acquire():
+                return ActionResult(False, "mission start is being reconciled; inspect the same mission before retry")
+        try:
+            mission_resume = None
+            if mission_lock is not None:
+                conflict = self._mission_active_start_conflict(project, mission_id)
+                if conflict is not None:
+                    return conflict
+                mission_resume, resume_error = self._mission_resume_preflight(project, mission_id, env)
+                if resume_error is not None:
+                    return resume_error
+            # Only installation switching is exclusive; independent starts hold
+            # compatible shared handles through the existing launch handshake.
             with installed_worker_launch_guard():
-                return self._process_start_under_guard(payload, project)
+                return self._process_start_under_guard(
+                    payload, project, mission_resume=mission_resume,
+                )
         except WorkerLaunchGuardError as error:
             return ActionResult(False, str(error))
+        finally:
+            if mission_lock is not None:
+                mission_lock.release()
 
-    def _process_start_under_guard(self, payload: dict[str, Any], project: Any) -> ActionResult:
+    def _process_start_under_guard(self, payload: dict[str, Any], project: Any, *, mission_resume: dict[str, Any] | None = None) -> ActionResult:
         argv = payload.get("argv")
         if (
             not isinstance(argv, list)
@@ -531,6 +677,10 @@ class PersistentProcessActions:
             mission_definition = _parse_mission_spec(env.get("ORDAX_MISSION_SPEC", ""), mission_id)
         except ValueError as error:
             return ActionResult(False, str(error))
+        if not mission_id and (
+            env.get("ORDAX_MISSION_RESUME_REF") or env.get("ORDAX_MISSION_IDEMPOTENCY_KEY")
+        ):
+            return ActionResult(False, "mission resume metadata requires ORDAX_MISSION_ID")
 
         # Product AgentJob injects this from the authenticated queue envelope;
         # it is not an MCP argument and cannot be chosen by the model.
@@ -628,6 +778,7 @@ class PersistentProcessActions:
                     "id": mission_id,
                     "project_label": mission_project,
                     **({"definition": mission_definition} if mission_definition else {}),
+                    **({"resume": mission_resume} if mission_resume else {}),
                 }
             } if mission_id else {}),
             **({"request_id": request_id} if request_id else {}),
@@ -913,6 +1064,9 @@ class PersistentProcessActions:
                 view["step_count"] = len(definition.get("steps", []))
             else:
                 view["definition"] = definition
+        resume = raw.get("resume")
+        if isinstance(resume, dict):
+            view["resume"] = dict(resume)
         if checkpoint is not None:
             progress = dict(checkpoint)
             if isinstance(definition, dict):
