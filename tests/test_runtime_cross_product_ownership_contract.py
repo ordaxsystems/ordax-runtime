@@ -12,16 +12,16 @@ class RuntimeCrossProductOwnershipTest(unittest.TestCase):
     def test_one_owner_for_each_product_component(self):
         doc = (ROOT / "docs/ORDAX_STUDIO_MCP_ARCHITECTURE.md").read_text(encoding="utf-8")
         for repo in ("ordaxsystems/ordax-platform", "ordaxsystems/ordax-runtime",
-                     "ordaxsystems/ordax-apps", "ordaxsystems/ordax-os"):
+                     "ordaxsystems/ordax-apps", "ordaxsystems/forge", "ordaxsystems/ordax-os"):
             with self.subTest(repo=repo):
                 self.assertIn(repo, doc)
         self.assertNotIn("ordaxsystems/ordax-control-plane` (futuro", doc)
         self.assertNotIn("washingtonmsdj/prototipo-ordax-os", doc)
 
-    def test_forge_app_contract_pin_uses_the_canonical_apps_owner(self):
+    def test_forge_app_contract_pin_uses_the_canonical_forge_owner(self):
         pin = json.loads((ROOT / "contracts/forge-app.lock.json").read_text(encoding="utf-8"))
-        self.assertEqual(pin["repository"], "ordaxsystems/ordax-apps")
-        self.assertEqual(pin["sourcePath"], "forge/product/src/forge-contract.mjs")
+        self.assertEqual(pin["repository"], "ordaxsystems/forge")
+        self.assertEqual(pin["sourcePath"], "apps/forge/product/src/forge-contract.mjs")
         self.assertRegex(pin["sourceCommit"], r"^[0-9a-f]{40}$")
         self.assertRegex(pin["sourceBlob"], r"^[0-9a-f]{40}$")
         self.assertEqual(pin["contract"], "ordax.forge/1")
