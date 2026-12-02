@@ -68,7 +68,7 @@ jobs:
       - name: Install the canonical Runtime
         run: python -m pip install --disable-pip-version-check .
       - name: Verify project workspace grant and Git boundaries (Linux)
-        run: python -m unittest tests.test_project_workspace_port tests.test_workspace_resource_selection tests.test_windows_owner_workspace_picker tests.test_owner_project_scope_resolver tests.test_project_workspace_live_proof tests.test_workspace_device_live_authority tests.test_workspace_two_phase_issuance_client -v
+        run: python -m unittest tests.test_project_workspace_port tests.test_workspace_resource_selection tests.test_windows_owner_workspace_picker tests.test_owner_project_scope_resolver tests.test_project_workspace_live_proof tests.test_workspace_device_live_authority tests.test_workspace_two_phase_issuance_client tests.test_workspace_repository_catalog -v
 
       - name: Verify native composition and shared transport lifecycle on Linux
         run: >-
@@ -155,7 +155,7 @@ jobs:
         run: python -m unittest tests.test_blender_rigging_contracts tests.test_blender_companion_bundle tests.test_blender_product_mcp_contract tests.test_blender_live_gpu_failure tests.test_blender_live_results -v
 
       - name: Verify project workspace grant and Git boundaries (Windows)
-        run: python -m unittest tests.test_project_workspace_port tests.test_workspace_resource_selection tests.test_windows_owner_workspace_picker tests.test_owner_project_scope_resolver tests.test_project_workspace_live_proof tests.test_workspace_device_live_authority -v
+        run: python -m unittest tests.test_project_workspace_port tests.test_workspace_resource_selection tests.test_windows_owner_workspace_picker tests.test_owner_project_scope_resolver tests.test_project_workspace_live_proof tests.test_workspace_device_live_authority tests.test_workspace_repository_catalog -v
       - name: Validate managed runtime, updater, and publication governance PowerShell syntax
         shell: pwsh
         run: |
