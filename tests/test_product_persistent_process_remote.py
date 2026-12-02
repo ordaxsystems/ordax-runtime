@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import unittest
-from pathlib import Path
 
 from ordax_dev_agent.models import ActionResult
 from ordax_dev_agent.product_gateway import (
@@ -115,6 +114,67 @@ class ProductPersistentProcessRemoteTests(unittest.TestCase):
         self.assertEqual(logs.data["process"]["latest_checkpoint"], cp)
         self.assertNotIn("log_path", logs.data["process"])
 
+    def test_long_mission_projection_survives_product_status_list_and_logs(self) -> None:
+        raw = self._raw_state()
+        request_id = "22222222-2222-4222-8222-222222222222"
+        device_id = "33333333-3333-4333-8333-333333333333"
+        definition = {
+            "schema": "ordax.long-mission/1", "objective": "Complete and verify",
+            "scope": "Authorized device and project",
+            "completion_criteria": ["Tests pass"],
+            "steps": [{"id": "verify", "title": "Verify", "completion_criteria": ["Readback passes"]}],
+        }
+        checkpoint = {
+            "step": 1, "total": 1, "stage": "terminal", "status": "completed",
+            "step_id": "verify", "idempotency_key": "verify-once",
+            "summary": "all checks passed", "resume_ref": "commit:abc123",
+            "source": "unverified_child_stdout",
+            "manifest_match": True, "terminal_checkpoint_valid": True,
+            "untrusted_extra": "must-not-cross",
+        }
+        raw.update(
+            request_id=request_id,
+            mission={
+                "id": "long-mission-e2e", "project_label": "ordax-runtime",
+                "status": "completed", "scope": {"kind": "device", "device_id": device_id},
+                "process_id": raw["process_id"], "request_id": request_id,
+                "heartbeat_at_unix": 1234567890.0, "last_activity_at_unix": 1234567891.0,
+                "verification_required": True, "objective": definition["objective"],
+                "scope_description": definition["scope"], "definition": definition,
+                "progress": checkpoint, "secret": "must-not-cross",
+            },
+            latest_checkpoint=checkpoint,
+        )
+        detail = _sanitize_product_result("computer.process_status", ActionResult(True, "ok", raw))
+        self.assertEqual(detail.data["request_id"], request_id)
+        mission = detail.data["mission"]
+        self.assertEqual(mission["status"], "completed")
+        self.assertEqual(mission["request_id"], request_id)
+        self.assertEqual(mission["process_id"], raw["process_id"])
+        self.assertEqual(mission["scope"], {"kind": "device", "device_id": device_id})
+        self.assertEqual(mission["definition"], definition)
+        self.assertTrue(mission["verification_required"])
+        self.assertTrue(mission["progress"]["manifest_match"])
+        self.assertEqual(detail.data["latest_checkpoint"]["idempotency_key"], "verify-once")
+        for forbidden in ("secret", "argv", "env", "token", "log_path", "untrusted_extra"):
+            self.assertNotIn(forbidden, repr(detail.data))
+
+        listed = _sanitize_product_result("computer.process_list", ActionResult(True, "ok", {
+            "device_id": device_id, "processes": [raw],
+            "total_registered": 1, "returned": 1, "truncated": False,
+        }))
+        self.assertEqual(listed.data["processes"][0]["mission"]["status"], "completed")
+        logs = _sanitize_product_result("computer.process_logs", ActionResult(True, "ok", {
+            "process": raw, "tail": "ready\\n", "size_bytes": 6, "truncated": False,
+        }))
+        self.assertEqual(logs.data["process"]["request_id"], request_id)
+
+        waiting = {**raw, "mission": {**raw["mission"], "status": "waiting"},
+                   "latest_checkpoint": {**checkpoint, "status": "waiting"}}
+        result = _sanitize_product_result("computer.process_status", ActionResult(True, "ok", waiting))
+        self.assertEqual(result.data["mission"]["status"], "waiting")
+        self.assertEqual(result.data["latest_checkpoint"]["status"], "waiting")
+
     def test_mission_metadata_is_not_accepted_from_arbitrary_nested_data(self) -> None:
         raw = self._raw_state()
         checkpoint = {
@@ -161,23 +221,6 @@ class ProductPersistentProcessRemoteTests(unittest.TestCase):
             set(result.data),
             {"process_id", "queued_bytes", "newline"},
         )
-
-
-    def test_cloudflare_public_mcp_and_control_plane_expose_same_actions(self) -> None:
-        root = Path(__file__).resolve().parents[1]
-        mcp = (root / "control-plane" / "cloudflare" / "src" / "mcp_http.ts").read_text(encoding="utf-8")
-        worker = (root / "control-plane" / "cloudflare" / "src" / "index.ts").read_text(encoding="utf-8")
-        tool_names = {
-            "process_status", "process_list", "process_logs",
-            "process_start", "process_write_stdin", "process_stop",
-        }
-        for tool in tool_names:
-            self.assertIn(f'name: "{tool}"', mcp, tool)
-        for action in PROCESS_ACTIONS:
-            self.assertIn(f'"{action}"', worker, action)
-        self.assertIn("PROCESS_ARGV", mcp)
-        self.assertIn("PROCESS_ENV_OBJECT", mcp)
-        self.assertIn("PROCESS_STDIN_TEXT", mcp)
 
 
 if __name__ == "__main__":

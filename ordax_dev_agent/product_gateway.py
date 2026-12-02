@@ -622,6 +622,136 @@ def _redact_local_result_paths(value: Any) -> Any:
         return [_redact_local_result_paths(item) for item in value]
     return value
 
+_PUBLIC_MISSION_LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}")
+_PUBLIC_MISSION_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+_PUBLIC_MISSION_STATES = frozenset({"queued", "running", "waiting", "blocked", "failed", "completed"})
+
+
+def _safe_public_uuid(value: Any) -> bool:
+    return isinstance(value, str) and _PUBLIC_MISSION_UUID.fullmatch(value) is not None
+
+
+def _safe_public_text(value: Any, maximum: int, *, allow_empty: bool = False) -> bool:
+    return (
+        isinstance(value, str)
+        and (0 if allow_empty else 1) <= len(value) <= maximum
+        and all(ord(character) >= 32 and ord(character) != 127
+                and not 0xD800 <= ord(character) <= 0xDFFF for character in value)
+    )
+
+
+def _safe_public_timestamp(value: Any) -> bool:
+    return type(value) in (int, float) and 0 <= value < 1e12
+
+
+def _safe_public_text_list(value: Any, *, maximum_items: int, maximum_text: int) -> list[str] | None:
+    if not isinstance(value, list) or not 1 <= len(value) <= maximum_items:
+        return None
+    if not all(_safe_public_text(item, maximum_text) for item in value):
+        return None
+    return list(value)
+
+
+def _public_mission_definition(value: Any) -> dict[str, Any] | None:
+    if not isinstance(value, dict) or value.get("schema") != "ordax.long-mission/1":
+        return None
+    objective, scope = value.get("objective"), value.get("scope")
+    criteria = _safe_public_text_list(
+        value.get("completion_criteria"), maximum_items=20, maximum_text=320,
+    )
+    steps = value.get("steps")
+    if (not _safe_public_text(objective, 1000) or not _safe_public_text(scope, 1000)
+        or criteria is None or not isinstance(steps, list) or not 1 <= len(steps) <= 40):
+        return None
+    safe_steps: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for step in steps:
+        if not isinstance(step, dict):
+            return None
+        step_id, title = step.get("id"), step.get("title")
+        step_criteria = _safe_public_text_list(
+            step.get("completion_criteria"), maximum_items=8, maximum_text=320,
+        )
+        if (not isinstance(step_id, str) or _PUBLIC_MISSION_LABEL.fullmatch(step_id) is None
+            or step_id in seen or not _safe_public_text(title, 160) or step_criteria is None):
+            return None
+        seen.add(step_id)
+        safe_steps.append({"id": step_id, "title": title, "completion_criteria": step_criteria})
+    return {
+        "schema": "ordax.long-mission/1", "objective": objective, "scope": scope,
+        "completion_criteria": criteria, "steps": safe_steps,
+    }
+
+
+def _public_mission_checkpoint(value: Any) -> dict[str, Any] | None:
+    if not isinstance(value, dict) or value.get("source") != "unverified_child_stdout":
+        return None
+    step, total = value.get("step"), value.get("total")
+    stage, status = value.get("stage"), value.get("status")
+    summary, resume_ref = value.get("summary", ""), value.get("resume_ref", "")
+    if (
+        type(step) is not int or type(total) is not int or not 0 <= step <= total <= 100000
+        or total == 0 or not _safe_public_text(stage, 80) or status not in _PUBLIC_MISSION_STATES
+        or not _safe_public_text(summary, 160, allow_empty=True)
+        or not _safe_public_text(resume_ref, 160, allow_empty=True)
+    ):
+        return None
+    public: dict[str, Any] = {
+        "step": step, "total": total, "stage": stage, "status": status,
+        "summary": summary, "resume_ref": resume_ref,
+        "source": "unverified_child_stdout",
+    }
+    for key in ("step_id", "idempotency_key"):
+        candidate = value.get(key)
+        if isinstance(candidate, str) and _PUBLIC_MISSION_LABEL.fullmatch(candidate):
+            public[key] = candidate
+    for key in ("manifest_match", "terminal_checkpoint_valid"):
+        if type(value.get(key)) is bool:
+            public[key] = value[key]
+    return public
+
+
+def _public_mission_metadata(value: Any) -> dict[str, Any] | None:
+    if not isinstance(value, dict):
+        return None
+    mission_id, project_label = value.get("id"), value.get("project_label", "")
+    if (not isinstance(mission_id, str) or _PUBLIC_MISSION_LABEL.fullmatch(mission_id) is None
+        or not isinstance(project_label, str)
+        or (project_label and _PUBLIC_MISSION_LABEL.fullmatch(project_label) is None)):
+        return None
+    public: dict[str, Any] = {"id": mission_id, "project_label": project_label}
+    if value.get("status") in _PUBLIC_MISSION_STATES:
+        public["status"] = value["status"]
+    for key in ("process_id", "request_id"):
+        if _safe_public_uuid(value.get(key)):
+            public[key] = value[key]
+    scope = value.get("scope")
+    if isinstance(scope, dict) and scope.get("kind") == "device" and _safe_public_uuid(scope.get("device_id")):
+        public["scope"] = {"kind": "device", "device_id": scope["device_id"]}
+    elif (isinstance(scope, dict) and scope.get("kind") == "project"
+          and isinstance(scope.get("project"), str)
+          and _PUBLIC_MISSION_LABEL.fullmatch(scope["project"])):
+        public["scope"] = {"kind": "project", "project": scope["project"]}
+    for key in ("heartbeat_at_unix", "last_activity_at_unix"):
+        if _safe_public_timestamp(value.get(key)):
+            public[key] = value[key]
+    if type(value.get("verification_required")) is bool:
+        public["verification_required"] = value["verification_required"]
+    for key in ("objective", "scope_description"):
+        if _safe_public_text(value.get(key), 1000):
+            public[key] = value[key]
+    step_count = value.get("step_count")
+    if type(step_count) is int and 1 <= step_count <= 40:
+        public["step_count"] = step_count
+    definition = _public_mission_definition(value.get("definition"))
+    if definition is not None:
+        public["definition"] = definition
+    progress = _public_mission_checkpoint(value.get("progress"))
+    if progress is not None:
+        public["progress"] = progress
+    return public
+
+
 def _sanitize_product_result(
     action: str,
     result: ActionResult,
@@ -649,21 +779,15 @@ def _sanitize_product_result(
             )
             if key in item
         }
+        if _safe_public_uuid(item.get("request_id")):
+            public["request_id"] = item["request_id"]
         title = item.get("title") or item.get("task_title")
         if isinstance(title, str) and 1 <= len(title) <= 160 and all(ord(c) >= 32 for c in title):
             public["title"] = title
-        mission = item.get("mission")
-        mission_label = r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}"
-        if isinstance(mission, dict):
-            mission_id = mission.get("id")
-            project_label = mission.get("project_label", "")
-            if (
-                isinstance(mission_id, str) and re.fullmatch(mission_label, mission_id)
-                and isinstance(project_label, str)
-                and (not project_label or re.fullmatch(mission_label, project_label))
-            ):
-                public["mission"] = {"id": mission_id, "project_label": project_label}
-        checkpoint = item.get("latest_checkpoint")
+        mission = _public_mission_metadata(item.get("mission"))
+        if mission is not None:
+            public["mission"] = mission
+        checkpoint = _public_mission_checkpoint(item.get("latest_checkpoint"))
         if "mission" in public and isinstance(checkpoint, dict):
             step, total = checkpoint.get("step"), checkpoint.get("total")
             stage, status = checkpoint.get("stage"), checkpoint.get("status")
@@ -672,7 +796,7 @@ def _sanitize_product_result(
                 type(step) is int and type(total) is int and 0 <= step <= total <= 100000
                 and total > 0 and isinstance(stage, str) and 1 <= len(stage) <= 80
                 and all(ord(c) >= 32 for c in stage)
-                and status in ("running", "blocked", "failed", "completed")
+                and status in ("running", "waiting", "blocked", "failed", "completed")
                 and checkpoint.get("source") == "unverified_child_stdout"
                 and isinstance(summary, str) and len(summary) <= 160
                 and all(ord(c) >= 32 for c in summary)
@@ -684,6 +808,13 @@ def _sanitize_product_result(
                     "summary": summary, "resume_ref": resume_ref,
                     "source": "unverified_child_stdout",
                 }
+                for key in ("step_id", "idempotency_key"):
+                    candidate = checkpoint.get(key)
+                    if isinstance(candidate, str) and _PUBLIC_MISSION_LABEL.fullmatch(candidate):
+                        public["latest_checkpoint"][key] = candidate
+                for key in ("manifest_match", "terminal_checkpoint_valid"):
+                    if type(checkpoint.get(key)) is bool:
+                        public["latest_checkpoint"][key] = checkpoint[key]
         return public
 
     if action in {

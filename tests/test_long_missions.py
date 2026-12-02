@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -128,10 +129,25 @@ class LongMissionTests(unittest.TestCase):
             self.assertEqual(started.data["request_id"], REQUEST_ID)
             self.assertEqual(started.data["mission"]["definition"], spec)
 
-            status = self.registry.execute(
-                "computer.process_status", {"process_id": process_id},
-            )
-            self.assertTrue(status.ok, status.summary)
+            # process_start is deliberately asynchronous. Poll this exact
+            # process_id until the supervisor has written its terminal receipt;
+            # never start another child because the first status says waiting.
+            deadline = time.monotonic() + 10
+            status = None
+            while time.monotonic() < deadline:
+                status = self.registry.execute(
+                    "computer.process_status", {"process_id": process_id},
+                )
+                self.assertTrue(status.ok, status.summary)
+                lifecycle = status.data.get("mission", {}).get("status")
+                if lifecycle in {"completed", "failed", "blocked"}:
+                    break
+                time.sleep(0.05)
+            self.assertIsNotNone(status)
+            manager = getattr(self.registry, "_persistent_process_handles", {}).get(process_id)
+            if manager is not None:
+                manager.wait(timeout=5)
+            self.assertEqual(status.data["mission"]["status"], "completed")
             mission = status.data["mission"]
             self.assertEqual(mission["id"], "long-mission-e2e")
             self.assertEqual(mission["request_id"], REQUEST_ID)
