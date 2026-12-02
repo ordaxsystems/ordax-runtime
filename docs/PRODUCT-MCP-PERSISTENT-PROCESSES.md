@@ -24,6 +24,28 @@ No Device `DESKTOP-4UFL03B`, a ferramenta real `computer_process_start` gerou o 
 
 ## Missões rastreáveis sem novo orquestrador
 
+### Contrato `ordax.long-mission/1`
+
+O processo supervisionado continua sendo a unidade de execução e seu recibo
+JSON a fonte de recuperação local. Não há outro Task Store, worker, scheduler
+ou poller. Em chamadas Product autenticadas, o Runtime copia o `AgentJob.id`
+(o mesmo `request_id` do recibo PostgreSQL) para o recibo do processo iniciado;
+`request_id` e `process_id` ficam, assim, correlacionados no mesmo registro.
+Chamadas locais sem envelope Product podem não ter `request_id`.
+
+O `env` pode incluir `ORDAX_MISSION_SPEC` (JSON UTF-8 de até 8192 bytes),
+somente junto de `ORDAX_MISSION_ID`. Forma exata:
+
+```json
+{"schema":"ordax.long-mission/1","objective":"Entregar e validar a tarefa","scope":"Device e repositório autorizados","completion_criteria":["Testes passam","Efeitos conferidos"],"steps":[{"id":"validate","title":"Validar entrega","completion_criteria":["Saída terminal","Readback independente"]}]}
+```
+
+`objective` e `scope`: 1–1000 caracteres; 1–20 critérios globais (até 320
+caracteres cada); 1–40 etapas. Cada etapa tem ID único e seguro (1–80),
+título (1–160) e 1–8 critérios (até 320 cada). Campos extras, JSON inválido,
+IDs repetidos ou limites excedidos são recusados antes do spawn. O manifesto
+é descritivo, não concede grants nem prova efeitos realizados.
+
 O mesmo recibo de processo pode conter metadados **descritivos** via `env` no
 `computer_process_start` / `process_start`:
 
@@ -39,10 +61,44 @@ Para registrar progresso, o processo escreve linhas completas em stdout:
 ORDAX_MISSION_CHECKPOINT|{"step":2,"total":3,"stage":"tests","status":"running","summary":"29 passed","resume_ref":"commit:abc123"}
 ```
 
-O campo `status` permite `running`, `blocked`, `failed` ou `completed`.
+O campo `status` permite `running`, `waiting`, `blocked`, `failed` ou `completed`.
 `stage` é obrigatório (1–80 caracteres), `summary` e `resume_ref` são opcionais
 (até 160 caracteres, sem controles). `step` e `total` são inteiros de 0..100000,
-com `total` positivo e `step <= total`.
+com `total` positivo e `step <= total`. Checkpoints podem incluir `step_id`
+e `idempotency_key`; quando há manifesto, `step_id` precisa pertencer à
+definição e `total` precisa coincidir com o número de etapas para
+`manifest_match=true`. `step` é baseado em 1 e `step_id` precisa ser o ID da
+etapa nesse índice; um checkpoint terminal `completed` só fecha uma missão
+com manifesto quando `step == total` e aponta para a última etapa. Marcador
+incompatível mantém a missão em `waiting`, mesmo com processo encerrado em 0.
+
+`computer_process_status` projeta `mission.status`, escopo real, `process_id`,
+`request_id` quando veio do job Product autenticado, definição, progresso,
+`heartbeat_at_unix` e `last_activity_at_unix`. Os estados são `queued`,
+`running`, `waiting`, `blocked`, `failed` e `completed`. `completed` requer
+processo encerrado com código 0 e checkpoint final completed; a saída e o
+checkpoint ainda exigem readback independente, indicado por
+`verification_required=true`. Se o checkpoint disser completed mas o filho
+ainda estiver vivo, o estado permanece `waiting`.
+
+O supervisor existente grava heartbeat a cada 15 segundos no mesmo recibo
+atômico. `last_activity_at_unix` acompanha a última modificação observada no
+log gerenciado. Não há outro timer/processo auxiliar: heartbeat mede a vida do
+supervisor; atividade mede saída no log, não progresso funcional garantido.
+
+### Recuperação operacional
+
+Ao retomar uma missão em outra conversa, primeiro consulte o
+`request_id` original com `ordax_action_status` e a lista filtrada por
+`mission_id`; depois leia status/logs pelo mesmo `process_id`. Se o recibo
+estiver queued/running, acompanhe o mesmo pedido/processo, sem novo start. Se
+o processo estiver waiting, determine a dependência pelo log/estado antes de
+escrever stdin. Em failed/blocked/stale, compare os efeitos externos, artefatos,
+Git e `resume_ref`; só inicie a próxima etapa depois de provar que ela está
+pendente. O `idempotency_key` do checkpoint é uma referência de reconciliação,
+não uma garantia automática de deduplicação. Remote Desktop Commander pode
+observar/complementar e registrar o mesmo `mission_id` em logs/relatório, mas
+seus PIDs e sessões são evidência separada, não substituem o `process_id` OrdaX.
 
 `computer_process_status` e a listagem compacta retornam o último
 `latest_checkpoint` válido de **até 32 KiB finais do mesmo log**; as ferramentas

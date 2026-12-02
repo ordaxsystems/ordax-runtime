@@ -5,6 +5,7 @@ import os
 import unittest
 import sys
 import json
+import subprocess
 from dataclasses import replace
 from types import SimpleNamespace
 from pathlib import Path
@@ -12,6 +13,8 @@ from unittest.mock import patch
 
 from ordax_dev_agent.actions import ActionRegistry
 from ordax_dev_agent.config import AgentConfig
+from ordax_dev_agent.models import AgentJob
+from ordax_dev_agent.persistent_process_runtime import ProcessRuntime
 
 
 class ComputerProcessActionsTests(unittest.TestCase):
@@ -159,8 +162,11 @@ class ComputerProcessActionsTests(unittest.TestCase):
         self.assertEqual((checkpoint["step"], checkpoint["total"]), (2, 3))
         self.assertEqual(checkpoint["status"], "blocked")
         self.assertEqual(checkpoint["source"], "unverified_child_stdout")
+        self.assertEqual(detail.data["mission"]["status"], "blocked")
         item = listed.data["processes"][0]
-        self.assertEqual(item["mission"], {"id": "runtime-qa", "project_label": "ordax-runtime"})
+        self.assertEqual(item["mission"]["id"], "runtime-qa")
+        self.assertEqual(item["mission"]["project_label"], "ordax-runtime")
+        self.assertEqual(item["mission"]["status"], "blocked")
         self.assertEqual(item["latest_checkpoint"], checkpoint)
         self.assertNotIn("secret-token", repr(listed.data))
         self.assertNotIn("hidden-command", repr(listed.data))
@@ -208,6 +214,8 @@ class ComputerProcessActionsTests(unittest.TestCase):
                 {"ORDAX_MISSION_PROJECT": "ordax-runtime"},
                 {"ORDAX_MISSION_ID": "safe", "ORDAX_MISSION_PROJECT": "bad name"},
                 {"ORDAX_MISSION_ID": "x" * 81},
+                {"ORDAX_MISSION_ID": "safe", "ORDAX_MISSION_SPEC": "{}"},
+                {"ORDAX_MISSION_SPEC": "{}"},
             ):
                 with self.subTest(env=env):
                     result = registry.execute("computer.process_start", {
