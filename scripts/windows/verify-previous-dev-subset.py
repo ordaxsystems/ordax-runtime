@@ -21,7 +21,7 @@ _MAX_WORKERS = 8
 _MAX_METADATA_BATCH = 128
 _REPARSE = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
 _PYCACHE = re.compile(
-    r"^(.*)\\__pycache__\\(.+)\\.cpython-[0-9]+\\.pyc$",
+    r"^(.*)\\__pycache__\\(.+)\.cpython-[0-9]+\.pyc$",
     re.IGNORECASE,
 )
 
