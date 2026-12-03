@@ -239,18 +239,18 @@ class AgentSelfHealScriptTests(unittest.TestCase):
 
         subset_start = lifecycle.index("function Test-PreviousCommittedArchiveSubset {")
         subset_end = lifecycle.index("function Move-VerifiedCommittedPreviousRoot {", subset_start)
-        subset = lifecycle[subset_start:subset_end]
+        verifier = (root / "scripts" / "windows" / "verify-previous-dev-subset.py").read_text(encoding="utf-8")
         for marker in (
-            "ZipFile]::OpenRead",
+            "zipfile.ZipFile",
             "ORDAX_PREVIOUS_DEV_FOREIGN_FILE",
             "ORDAX_PREVIOUS_DEV_FILE_SIZE_MISMATCH",
             "ORDAX_PREVIOUS_DEV_FILE_HASH_MISMATCH",
-            r"runtime\python.exe",
+            r"runtime\\python.exe",
             "ORDAX_PREVIOUS_DEV_PYTHON_CACHE_SOURCE_MISSING",
-            "[IO.Path]::GetFileName($d) -ieq '__pycache__'",
+            "followlinks=False",
             "matchedFiles",
         ):
-            self.assertIn(marker, subset)
+            self.assertIn(marker, verifier)
 
         apply_upgrade = lifecycle.split("'ApplyUpgrade' {", 1)[1]
         reconcile_index = apply_upgrade.index("Move-VerifiedCommittedPreviousRoot")
