@@ -131,6 +131,12 @@ class PreviousDevSubsetIntegrationContractTests(unittest.TestCase):
         for marker in (
             "$installedController",
             "Assert-VerifiedUpgradeBootstrap",
+            "$BootstrapPackagePath",
+            "$BootstrapPackageSha256",
+            "^[0-9A-Fa-f]{64}$",
+            "$BootstrapCommit",
+            "Get-OwnerArchiveSha256 -Path $BootstrapPackagePath",
+            "Assert-DevArchive -ArchivePath $BootstrapPackagePath -Commit $BootstrapCommit",
             "Get-OwnerArchiveSha256 -Path $candidatePackage",
             "$superseded = Join-Path $tx 'superseded-previous-dev'",
             "$failed = Join-Path $tx 'failed-candidate'",
@@ -141,6 +147,9 @@ class PreviousDevSubsetIntegrationContractTests(unittest.TestCase):
             "'recovery-required'",
         ):
             self.assertIn(marker, reconcile)
+        self.assertIn("Assert-VerifiedUpgradeBootstrap -ArchivePath $BootstrapPackagePath -Commit $BootstrapCommit", reconcile)
+        self.assertNotIn("Assert-VerifiedUpgradeBootstrap -ArchivePath $candidatePackage", reconcile)
+        self.assertIn("Get-OwnerArchiveSha256 -Path $candidatePackage", reconcile)
         self.assertNotIn("[IO.Directory]::Move", reconcile)
         self.assertNotIn("Remove-Item", reconcile)
 

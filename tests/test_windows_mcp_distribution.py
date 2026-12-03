@@ -823,7 +823,7 @@ class WindowsMcpDistributionTests(unittest.TestCase):
         self.assertIn("[IO.FileShare]::Read", lifecycle)
         # Do not drop SHA-256 or weaken manifest validation for speed.
         # Package/transaction checks, prior committed archive proof, and external bootstrap controller.
-        self.assertEqual(lifecycle.count("Get-OwnerArchiveSha256 -Path"), 6)
+        self.assertEqual(lifecycle.count("Get-OwnerArchiveSha256 -Path"), 7)
         self.assertNotIn("Get-FileHash -LiteralPath", lifecycle)
         self.assertNotIn("Get-Content -LiteralPath $journalPath -Raw", lifecycle)
         # Upgrade uses the same trusted embedded Python as the Runtime,
