@@ -18,9 +18,10 @@ import zipfile
 
 _CHUNK_SIZE = 1024 * 1024
 _MAX_WORKERS = 8
+_MAX_METADATA_BATCH = 128
 _REPARSE = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
 _PYCACHE = re.compile(
-    r"^(.*)\\__pycache__\\(.+)\.cpython-[0-9]+\.pyc$",
+    r"^(.*)\\__pycache__\\(.+)\\.cpython-[0-9]+\\.pyc$",
     re.IGNORECASE,
 )
 
@@ -29,13 +30,36 @@ class ProofError(RuntimeError):
     """Stable proof failure without leaking local paths."""
 
 
-def _regular_path(path: str) -> os.stat_result:
+def _path_metadata(path: str) -> os.stat_result:
     metadata = os.stat(path, follow_symlinks=False)
     if stat.S_ISLNK(metadata.st_mode) or (
         getattr(metadata, "st_file_attributes", 0) & _REPARSE
     ):
         raise ProofError("ORDAX_PREVIOUS_DEV_REPARSE_ENTRY")
     return metadata
+
+
+def _regular_path(path: str) -> os.stat_result:
+    metadata = _path_metadata(path)
+    if not stat.S_ISREG(metadata.st_mode):
+        raise ProofError("ORDAX_PREVIOUS_DEV_NON_REGULAR_ENTRY")
+    return metadata
+
+
+def _inspect_entry(entry) -> tuple[str, str, os.stat_result]:
+    """Stat one scandir entry without following links or reparse points."""
+    metadata = entry.stat(follow_symlinks=False)
+    if stat.S_ISLNK(metadata.st_mode) or (
+        getattr(metadata, "st_file_attributes", 0) & _REPARSE
+    ):
+        raise ProofError("ORDAX_PREVIOUS_DEV_REPARSE_ENTRY")
+    if stat.S_ISDIR(metadata.st_mode):
+        kind = "directory"
+    elif stat.S_ISREG(metadata.st_mode):
+        kind = "file"
+    else:
+        raise ProofError("ORDAX_PREVIOUS_DEV_NON_REGULAR_ENTRY")
+    return entry.path, kind, metadata
 
 
 def _archive_name(name: str) -> str:
@@ -68,52 +92,84 @@ def _collect(previous_root: str, archive: zipfile.ZipFile):
                 ("\\".join(parts[:index]) + "\\").casefold()
             )
 
-    if not os.path.isdir(previous_root):
+    root_metadata = _path_metadata(previous_root)
+    if not stat.S_ISDIR(root_metadata.st_mode):
         raise ProofError("ORDAX_PREVIOUS_DEV_ROOT_IDENTITY_UNVERIFIED")
-    _regular_path(previous_root)
 
     pairs: list[tuple[str, zipfile.ZipInfo, int]] = []
     has_runtime_python = False
+    pending_directories = [os.path.abspath(previous_root)]
 
-    for base, directories, filenames in os.walk(
-        previous_root, topdown=True, followlinks=False
-    ):
-        for directory in directories:
-            full_path = os.path.join(base, directory)
-            _regular_path(full_path)
-            if directory.casefold() == "__pycache__":
-                continue
-            relative = os.path.relpath(
-                full_path, previous_root
-            ).replace(os.sep, "\\")
-            if (relative.rstrip("\\") + "\\").casefold() not in expected_directories:
-                raise ProofError("ORDAX_PREVIOUS_DEV_FOREIGN_DIRECTORY")
+    # The prior verifier bounded hashing but still performed every metadata
+    # lookup serially in os.walk. On the target Windows host, that serial stat
+    # loop stalled on site-packages before hashing could even begin. Enumerate
+    # one directory at a time and stat its entries with a strict worker/batch
+    # ceiling; directory membership and all fail-closed checks remain exact.
+    with concurrent.futures.ThreadPoolExecutor(
+        max_workers=_MAX_WORKERS
+    ) as metadata_executor:
+        while pending_directories:
+            base = pending_directories.pop()
+            with os.scandir(base) as iterator:
+                entries = list(iterator)
+                for offset in range(0, len(entries), _MAX_METADATA_BATCH):
+                    batch = entries[offset : offset + _MAX_METADATA_BATCH]
+                    futures = [
+                        metadata_executor.submit(_inspect_entry, entry)
+                        for entry in batch
+                    ]
+                    for future in concurrent.futures.as_completed(futures):
+                        full_path, kind, metadata = future.result()
+                        relative = os.path.relpath(
+                            full_path, previous_root
+                        ).replace(os.sep, "\\")
+                        if (
+                            not relative
+                            or relative.startswith("..\\")
+                            or ":" in relative
+                        ):
+                            raise ProofError(
+                                "ORDAX_PREVIOUS_DEV_INVALID_LOCAL_PATH"
+                            )
 
-        for filename in filenames:
-            full_path = os.path.join(base, filename)
-            metadata = _regular_path(full_path)
-            relative = os.path.relpath(
-                full_path, previous_root
-            ).replace(os.sep, "\\")
-            cache = _PYCACHE.fullmatch(relative)
-            if cache:
-                source = (
-                    cache.group(1) + "\\" + cache.group(2) + ".py"
-                ).casefold()
-                if source not in expected:
-                    raise ProofError(
-                        "ORDAX_PREVIOUS_DEV_PYTHON_CACHE_SOURCE_MISSING"
-                    )
-                continue
+                        if kind == "directory":
+                            if os.path.basename(full_path).casefold() != "__pycache__":
+                                directory_key = (
+                                    relative.rstrip("\\") + "\\"
+                                ).casefold()
+                                if directory_key not in expected_directories:
+                                    raise ProofError(
+                                        "ORDAX_PREVIOUS_DEV_FOREIGN_DIRECTORY"
+                                    )
+                            pending_directories.append(full_path)
+                            continue
 
-            info = expected.get(relative.casefold())
-            if info is None:
-                raise ProofError("ORDAX_PREVIOUS_DEV_FOREIGN_FILE")
-            if metadata.st_size != info.file_size:
-                raise ProofError("ORDAX_PREVIOUS_DEV_FILE_SIZE_MISMATCH")
-            if relative.casefold() == "runtime\\python.exe":
-                has_runtime_python = True
-            pairs.append((full_path, info, metadata.st_size))
+                        cache = _PYCACHE.fullmatch(relative)
+                        if cache:
+                            source = (
+                                cache.group(1)
+                                + "\\"
+                                + cache.group(2)
+                                + ".py"
+                            ).casefold()
+                            if source not in expected:
+                                raise ProofError(
+                                    "ORDAX_PREVIOUS_DEV_PYTHON_CACHE_SOURCE_MISSING"
+                                )
+                            continue
+
+                        info = expected.get(relative.casefold())
+                        if info is None:
+                            raise ProofError(
+                                "ORDAX_PREVIOUS_DEV_FOREIGN_FILE"
+                            )
+                        if metadata.st_size != info.file_size:
+                            raise ProofError(
+                                "ORDAX_PREVIOUS_DEV_FILE_SIZE_MISMATCH"
+                            )
+                        if relative.casefold() == "runtime\\python.exe":
+                            has_runtime_python = True
+                        pairs.append((full_path, info, metadata.st_size))
 
     if len(pairs) < 10 or not has_runtime_python:
         raise ProofError("ORDAX_PREVIOUS_DEV_ARCHIVE_SUBSET_INCOMPLETE")
