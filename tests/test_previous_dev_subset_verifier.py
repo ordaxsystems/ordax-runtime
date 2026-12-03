@@ -133,6 +133,7 @@ class PreviousDevSubsetIntegrationContractTests(unittest.TestCase):
             "Assert-VerifiedUpgradeBootstrap",
             "$BootstrapPackagePath",
             "$BootstrapPackageSha256",
+            "^[0-9A-Fa-f]{64}$",
             "$BootstrapCommit",
             "Get-OwnerArchiveSha256 -Path $BootstrapPackagePath",
             "Assert-DevArchive -ArchivePath $BootstrapPackagePath -Commit $BootstrapCommit",

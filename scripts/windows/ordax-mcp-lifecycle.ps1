@@ -987,7 +987,7 @@ switch ($Operation) {
             }
             Assert-DevArchive -ArchivePath $candidatePackage -Commit $journal.targetCommit
             if (!( [IO.Path]::IsPathRooted($BootstrapPackagePath) ) -or
-                $BootstrapPackageSha256 -cnotmatch '^[0-9A-F]{64}$' -or
+                $BootstrapPackageSha256 -cnotmatch '^[0-9A-Fa-f]{64}$' -or
                 $BootstrapCommit -cnotmatch '^[0-9a-f]{40}$' -or
                 !(Test-Path -LiteralPath $BootstrapPackagePath -PathType Leaf) -or
                 (Split-Path -Leaf $BootstrapPackagePath) -cne ("OrdaX-MCP-Dev-{0}.zip" -f $BootstrapCommit)) {
