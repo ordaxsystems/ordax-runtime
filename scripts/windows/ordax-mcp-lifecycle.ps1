@@ -1007,7 +1007,7 @@ switch ($Operation) {
         $superseded = Join-Path $tx 'superseded-previous-dev'
         $failed = Join-Path $tx 'failed-candidate'
         if ((Test-Path -LiteralPath $superseded) -or (Test-Path -LiteralPath $failed)) {
-            throw 'Interrupted upgrade already moved Runtime directories; inspect before reconciliation'
+            throw 'Interrupted upgrade has moved Runtime directories; inspect before reconciliation'
         }
         $installed = Read-OwnerJsonDocument -Path (Join-Path $installRoot 'product-manifest.json')
         if ($installed.product -cne 'OrdaX MCP' -or
@@ -1037,7 +1037,7 @@ switch ($Operation) {
         $journal | Add-Member -NotePropertyName activationState -NotePropertyValue 'not-started' -Force
         $journal | Add-Member -NotePropertyName installedSourceCommit -NotePropertyValue ([string]$installed.runtime_source_commit) -Force
         $journal | Add-Member -NotePropertyName preservedPreviousDevResidue -NotePropertyValue $preservedPreviousDev -Force
-        $journal | Add-Member -NotePropertyName error -NotePropertyValue 'Upgrade task ended before activation; installed source remains the latest committed Runtime; pre-existing previous-dev residue was preserved without movement' -Force
+        $journal | Add-Member -NotePropertyName error -NotePropertyValue 'Upgrade task ended before activation; installed source remains the latest committed Runtime; original Runtime intact; pre-existing previous-dev residue was preserved without movement' -Force
         Save-Journal $journalPath $journal
         Write-Output ("ORDAX_MCP_DEV_RECOVERY_RECORDED transaction={0}" -f $TransactionId)
     }
