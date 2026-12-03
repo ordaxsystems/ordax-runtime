@@ -206,6 +206,60 @@ class AgentSelfHealScriptTests(unittest.TestCase):
         self.assertNotIn("$InstallerPath", lifecycle)
         self.assertNotIn("$InstallerSha256", lifecycle)
 
+    def test_mcp_upgrade_reconciles_only_verified_committed_previous_runtime(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        lifecycle = (
+            root / "scripts" / "windows" / "ordax-mcp-lifecycle.ps1"
+        ).read_text(encoding="utf-8")
+        start = lifecycle.index("function Move-VerifiedCommittedPreviousRoot {")
+        end = lifecycle.index("function Invoke-RegisterAndLaunch {", start)
+        reconciliation = lifecycle[start:end]
+        for marker in (
+            "runtime_source_commit",
+            "[IO.FileAttributes]::ReparsePoint",
+            "ORDAX_PREVIOUS_DEV_PROCESS_IDENTITY_UNVERIFIED",
+            "ORDAX_PREVIOUS_DEV_PROCESS_STILL_RUNNING",
+            "Get-CanonicalScheduledTask",
+            "[IO.Directory]::Move($previousFull,$archiveDestination)",
+            "verifiedFiles",
+            "verifiedBytes",
+        ):
+            self.assertIn(marker, reconciliation)
+
+        prior_start = lifecycle.index("function Get-PreviousCommittedUpgrade {")
+        prior_end = lifecycle.index("function Test-PreviousCommittedArchiveSubset {", prior_start)
+        prior_verifier = lifecycle[prior_start:prior_end]
+        for marker in (
+            "ordax.mcp-dev-upgrade/4",
+            "phase -cne 'committed'",
+            "Get-OwnerArchiveSha256",
+            "Assert-DevArchive",
+        ):
+            self.assertIn(marker, prior_verifier)
+
+        subset_start = lifecycle.index("function Test-PreviousCommittedArchiveSubset {")
+        subset_end = lifecycle.index("function Move-VerifiedCommittedPreviousRoot {", subset_start)
+        subset = lifecycle[subset_start:subset_end]
+        for marker in (
+            "ZipFile]::OpenRead",
+            "ORDAX_PREVIOUS_DEV_FOREIGN_FILE",
+            "ORDAX_PREVIOUS_DEV_FILE_SIZE_MISMATCH",
+            "ORDAX_PREVIOUS_DEV_FILE_HASH_MISMATCH",
+            r"runtime\python.exe",
+            "ORDAX_PREVIOUS_DEV_PYTHON_CACHE_SOURCE_MISSING",
+            "[IO.Path]::GetFileName($d) -ieq '__pycache__'",
+            "matchedFiles",
+        ):
+            self.assertIn(marker, subset)
+
+        apply_upgrade = lifecycle.split("'ApplyUpgrade' {", 1)[1]
+        reconcile_index = apply_upgrade.index("Move-VerifiedCommittedPreviousRoot")
+        activate_index = apply_upgrade.index("[IO.Directory]::Move($installRoot,$previous)")
+        self.assertLess(reconcile_index, activate_index)
+        self.assertIn("superseded-previous-dev", lifecycle)
+        self.assertIn("WaitForExit(120000)", lifecycle)
+        self.assertNotIn("Remove-Item -LiteralPath $previous -Recurse -Force", lifecycle)
+
     def test_mcp_dev_upgrade_handles_pt_br_disabled_scheduler_and_real_startup_budget(self) -> None:
         root = Path(__file__).resolve().parents[1]
         script = (root / "scripts/windows/ordax-mcp-lifecycle.ps1").read_text(encoding="utf-8")

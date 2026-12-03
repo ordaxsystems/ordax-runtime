@@ -625,6 +625,176 @@ function Invoke-QuiesceRoot {
     } finally { $child.Dispose() }
 }
 
+function Get-PreviousCommittedUpgrade {
+    param([string]$CurrentCommit)
+    $committed = @()
+    foreach ($directory in @(Get-ChildItem -LiteralPath $updatesRoot -Directory -ErrorAction Stop)) {
+        $journalPath = Join-Path $directory.FullName 'journal.json'
+        if (!(Test-Path -LiteralPath $journalPath -PathType Leaf)) { continue }
+        $entry = Read-OwnerJsonDocument -Path $journalPath
+        if ($entry.schema -cne 'ordax.mcp-dev-upgrade/4' -or $entry.phase -cne 'committed') { continue }
+        if ($entry.transactionId -cne $directory.Name -or
+            $entry.targetCommit -cnotmatch '^[0-9a-f]{40}$' -or
+            $entry.packageName -cne ("OrdaX-MCP-Dev-{0}.zip" -f $entry.targetCommit) -or
+            $entry.sha256 -cnotmatch '^[0-9A-F]{64}$') {
+            throw 'ORDAX_PREVIOUS_DEV_COMMITTED_JOURNAL_IDENTITY_INVALID'
+        }
+        try {
+            $when = [DateTimeOffset]::Parse([string]$entry.updatedAt,[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::AssumeUniversal)
+        } catch { throw 'ORDAX_PREVIOUS_DEV_COMMITTED_JOURNAL_TIME_INVALID' }
+        $committed += [pscustomobject]@{ Directory=$directory.FullName; Journal=$entry; UpdatedAt=$when }
+    }
+    $current = @($committed | Where-Object { $_.Journal.targetCommit -ceq $CurrentCommit })
+    if ($current.Count -ne 1 -or $committed.Count -lt 2) { throw 'ORDAX_PREVIOUS_DEV_CURRENT_COMMIT_RECEIPT_MISSING' }
+    $ordered = @($committed | Sort-Object -Property UpdatedAt)
+    if ($ordered[-1].Journal.transactionId -cne $current[0].Journal.transactionId) {
+        throw 'ORDAX_PREVIOUS_DEV_CURRENT_COMMIT_NOT_LATEST'
+    }
+    $prior = $ordered[-2]
+    if ($prior.Journal.targetCommit -ceq $CurrentCommit) { throw 'ORDAX_PREVIOUS_DEV_PRIOR_COMMIT_INVALID' }
+    $package = Join-Path $prior.Directory $prior.Journal.packageName
+    if (!(Test-Path -LiteralPath $package -PathType Leaf) -or
+        (([IO.File]::GetAttributes($package) -band [IO.FileAttributes]::ReparsePoint) -ne 0) -or
+        (Get-OwnerArchiveSha256 -Path $package) -ine [string]$prior.Journal.sha256) {
+        throw 'ORDAX_PREVIOUS_DEV_PRIOR_PACKAGE_INTEGRITY_INVALID'
+    }
+    Assert-DevArchive -ArchivePath $package -Commit ([string]$prior.Journal.targetCommit)
+    return [pscustomobject]@{ transactionId=$prior.Journal.transactionId; sourceCommit=$prior.Journal.targetCommit; package=$package }
+}
+
+function Test-PreviousCommittedArchiveSubset {
+    param([string]$PreviousRoot,[string]$ArchivePath)
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip=[IO.Compression.ZipFile]::OpenRead($ArchivePath)
+    $files=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)
+    try {
+        foreach($entry in $zip.Entries) {
+            if($entry.FullName.EndsWith('/')) { continue }
+            $name=$entry.FullName.Replace('/','\')
+            if($files.ContainsKey($name)) { throw 'ORDAX_PREVIOUS_DEV_ARCHIVE_DUPLICATE_PATH' }
+            $files.Add($name,$entry)
+        }
+        $root=[IO.Path]::GetFullPath($PreviousRoot).TrimEnd('\')
+        $prefix=$root+'\'
+        $stack=[Collections.Generic.Stack[string]]::new()
+        $stack.Push($root)
+        $sha=[Security.Cryptography.SHA256]::Create()
+        $count=0; $bytes=[long]0; $python=$false
+        try {
+            while($stack.Count) {
+                $dir=$stack.Pop()
+                foreach($d in [IO.Directory]::EnumerateDirectories($dir)) {
+                    if(([IO.File]::GetAttributes($d)-band [IO.FileAttributes]::ReparsePoint)-ne 0) { throw 'ORDAX_PREVIOUS_DEV_REPARSE_ENTRY' }
+                    if([IO.Path]::GetFileName($d) -ieq '__pycache__') { $stack.Push($d); continue }
+                    $relativeDirectory=[IO.Path]::GetFullPath($d).Substring($prefix.Length).TrimEnd([char]92)+[char]92
+                    $hasExpectedChild=$false
+                    foreach($key in $files.Keys) {
+                        if($key.StartsWith($relativeDirectory,[StringComparison]::OrdinalIgnoreCase)) { $hasExpectedChild=$true; break }
+                    }
+                    if(!$hasExpectedChild) { throw 'ORDAX_PREVIOUS_DEV_FOREIGN_DIRECTORY' }
+                    $stack.Push($d)
+                }
+                foreach($p in [IO.Directory]::EnumerateFiles($dir)) {
+                    if(([IO.File]::GetAttributes($p)-band [IO.FileAttributes]::ReparsePoint)-ne 0) { throw 'ORDAX_PREVIOUS_DEV_REPARSE_ENTRY' }
+                    $rel=[IO.Path]::GetFullPath($p).Substring($prefix.Length)
+                    if($rel -match '^(.*)\\__pycache__\\(.+)\.cpython-[0-9]+\.pyc$') {
+                        $sourceRelative=$Matches[1]+'\' + $Matches[2]+'.py'
+                        if(!$files.ContainsKey($sourceRelative)) { throw 'ORDAX_PREVIOUS_DEV_PYTHON_CACHE_SOURCE_MISSING' }
+                        continue
+                    }
+                    $e=$null
+                    if(!$files.TryGetValue($rel,[ref]$e)) { throw 'ORDAX_PREVIOUS_DEV_FOREIGN_FILE' }
+                    $info=[IO.FileInfo]::new($p)
+                    if($info.Length-ne [long]$e.Length) { throw 'ORDAX_PREVIOUS_DEV_FILE_SIZE_MISMATCH' }
+                    $a=[IO.File]::OpenRead($p); $b=$e.Open()
+                    try {
+                        if([BitConverter]::ToString($sha.ComputeHash($a))-cne [BitConverter]::ToString($sha.ComputeHash($b))) { throw 'ORDAX_PREVIOUS_DEV_FILE_HASH_MISMATCH' }
+                    } finally { $a.Dispose(); $b.Dispose() }
+                    if($rel-ieq 'runtime\python.exe') { $python=$true }
+                    $count++; $bytes+=$info.Length
+                }
+            }
+        } finally { $sha.Dispose() }
+        if($count-lt 10 -or !$python) { throw 'ORDAX_PREVIOUS_DEV_ARCHIVE_SUBSET_INCOMPLETE' }
+        return [pscustomobject]@{matchedFiles=$count;totalBytes=$bytes;runtimePython=$python}
+    } finally { $zip.Dispose() }
+}
+
+function Move-VerifiedCommittedPreviousRoot {
+    param([string]$PreviousRoot, [string]$TransactionRoot)
+    if (!(Test-Path -LiteralPath $PreviousRoot)) { return $null }
+    $previousFull = [IO.Path]::GetFullPath($PreviousRoot).TrimEnd('\')
+    $expectedPrevious = [IO.Path]::GetFullPath($installRoot + '.previous-dev').TrimEnd('\')
+    if ($previousFull -ine $expectedPrevious -or
+        !(Test-Path -LiteralPath $previousFull -PathType Container) -or
+        (([IO.File]::GetAttributes($previousFull) -band [IO.FileAttributes]::ReparsePoint) -ne 0)) {
+        throw 'ORDAX_PREVIOUS_DEV_ROOT_IDENTITY_UNVERIFIED'
+    }
+    $transactionFull = [IO.Path]::GetFullPath($TransactionRoot).TrimEnd('\')
+    $updatesPrefix = [IO.Path]::GetFullPath($updatesRoot).TrimEnd('\') + '\'
+    if (!$transactionFull.StartsWith($updatesPrefix,[StringComparison]::OrdinalIgnoreCase) -or
+        [IO.Path]::GetPathRoot($transactionFull) -ine [IO.Path]::GetPathRoot($previousFull)) {
+        throw 'ORDAX_PREVIOUS_DEV_ARCHIVE_DESTINATION_INVALID'
+    }
+    $archiveDestination = Join-Path $transactionFull 'superseded-previous-dev'
+    if (Test-Path -LiteralPath $archiveDestination) { throw 'ORDAX_PREVIOUS_DEV_ARCHIVE_DESTINATION_EXISTS' }
+
+    $installed = Read-OwnerJsonDocument -Path (Join-Path $installRoot 'product-manifest.json')
+    if ($installed.product -cne 'OrdaX MCP' -or $installed.runtime -cne 'ORDAX Runtime.exe') {
+        throw 'ORDAX_PREVIOUS_DEV_CURRENT_INSTALL_PROVENANCE_INVALID'
+    }
+    $prior = Get-PreviousCommittedUpgrade -CurrentCommit ([string]$installed.runtime_source_commit)
+    $oldManifestPath = Join-Path $previousFull 'product-manifest.json'
+    if (Test-Path -LiteralPath $oldManifestPath -PathType Leaf) {
+        $oldManifest = Read-OwnerJsonDocument -Path $oldManifestPath
+        if ($oldManifest.product -cne 'OrdaX MCP' -or
+            $oldManifest.runtime_source_commit -cne $prior.sourceCommit) {
+            throw 'ORDAX_PREVIOUS_DEV_OLD_MANIFEST_PROVENANCE_INVALID'
+        }
+    }
+    $subsetProof = Test-PreviousCommittedArchiveSubset -PreviousRoot $previousFull -ArchivePath $prior.package
+
+    $pending = [Collections.Generic.Stack[string]]::new()
+    $pending.Push($previousFull)
+    while ($pending.Count -gt 0) {
+        $directoryPath = $pending.Pop()
+        foreach ($child in [IO.Directory]::EnumerateDirectories($directoryPath) + [IO.Directory]::EnumerateFiles($directoryPath)) {
+            if (([IO.File]::GetAttributes($child) -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+                throw 'ORDAX_PREVIOUS_DEV_REPARSE_ENTRY'
+            }
+            if (Test-Path -LiteralPath $child -PathType Container) { $pending.Push($child) }
+        }
+    }
+    $prefix = $previousFull.TrimEnd('\') + '\'
+    foreach ($process in @(Get-Process -Name @('ORDAX Runtime','python','pythonw') -ErrorAction SilentlyContinue)) {
+        try {
+            $processPath = [IO.Path]::GetFullPath([string]$process.Path)
+            $birth = $process.StartTime.ToUniversalTime().Ticks
+            if ($birth -le 0) { throw 'invalid_birth' }
+        } catch { throw 'ORDAX_PREVIOUS_DEV_PROCESS_IDENTITY_UNVERIFIED' }
+        if ($processPath.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)) {
+            throw 'ORDAX_PREVIOUS_DEV_PROCESS_STILL_RUNNING'
+        }
+    }
+    $ownerTask = Get-CanonicalScheduledTask -Name $taskName
+    if ($null -eq $ownerTask) { throw 'ORDAX_PREVIOUS_DEV_OWNER_TASK_MISSING' }
+    Assert-OurTask $ownerTask $lifecycle 'Launch'
+    foreach ($action in @($ownerTask.Actions)) {
+        if (([string]$action.Execute + ' ' + [string]$action.Arguments).IndexOf($previousFull,[StringComparison]::OrdinalIgnoreCase) -ge 0) {
+            throw 'ORDAX_PREVIOUS_DEV_OWNER_TASK_REFERENCES_OLD_ROOT'
+        }
+    }
+
+    [IO.Directory]::Move($previousFull,$archiveDestination)
+    return [pscustomobject]@{
+        transactionId = $prior.transactionId
+        sourceCommit = $prior.sourceCommit
+        archiveDirectory = 'superseded-previous-dev'
+        verifiedFiles = $subsetProof.matchedFiles
+        verifiedBytes = $subsetProof.totalBytes
+    }
+}
+
 function Invoke-RegisterAndLaunch {
     param([string]$Root)
     $script = Join-Path $Root 'ordax-mcp-lifecycle.ps1'
@@ -859,6 +1029,11 @@ switch ($Operation) {
             # No installed files or tasks are touched until the entire ZIP
             # and its exact source commit have passed preflight.
             # Verified prepared tree replaces scheduled-task archive extraction.
+            $reconciledPrevious = Move-VerifiedCommittedPreviousRoot -PreviousRoot $previous -TransactionRoot $tx
+            if ($null -ne $reconciledPrevious) {
+                $journal | Add-Member -NotePropertyName reconciledPreviousDev -NotePropertyValue $reconciledPrevious -Force
+                Save-Journal $journalPath $journal
+            }
             if (Test-Path -LiteralPath $previous) {
                 throw 'Unresolved previous DEV Runtime directory blocks activation'
             }
@@ -975,6 +1150,40 @@ switch ($Operation) {
                     } finally { $cleanupProcess.Dispose() }
                 }
             } catch { Write-Warning "DEV cleanup after committed activation failed: $($_.Exception.Message)" }
+            $supersededPrevious = Join-Path $tx 'superseded-previous-dev'
+            if (Test-Path -LiteralPath $supersededPrevious -PathType Container) {
+                $cleanupState = 'deferred'
+                try {
+                    $expectedArchive = [IO.Path]::GetFullPath((Join-Path $tx 'superseded-previous-dev'))
+                    if ([IO.Path]::GetFullPath($supersededPrevious) -ine $expectedArchive -or
+                        (([IO.File]::GetAttributes($supersededPrevious) -band [IO.FileAttributes]::ReparsePoint) -ne 0)) {
+                        throw 'Superseded previous DEV root identity changed'
+                    }
+                    $cleanupStart = [Diagnostics.ProcessStartInfo]::new()
+                    $cleanupStart.FileName = Join-Path $env:SystemRoot 'System32\cmd.exe'
+                    $cleanupStart.Arguments = '/d /c rmdir /s /q "' + $supersededPrevious + '"'
+                    $cleanupStart.UseShellExecute = $false
+                    $cleanupStart.CreateNoWindow = $true
+                    $cleanupProcess = [Diagnostics.Process]::Start($cleanupStart)
+                    if ($null -eq $cleanupProcess) { throw 'Superseded previous DEV cleanup process unavailable' }
+                    try {
+                        if (!$cleanupProcess.WaitForExit(120000)) {
+                            $cleanupProcess.Kill()
+                            [void]$cleanupProcess.WaitForExit(5000)
+                            throw 'Superseded previous DEV cleanup exceeded 120-second bound'
+                        }
+                        if ($cleanupProcess.ExitCode -ne 0 -or (Test-Path -LiteralPath $supersededPrevious)) {
+                            throw 'Superseded previous DEV cleanup could not be completed'
+                        }
+                        $cleanupState = 'removed'
+                    } finally { $cleanupProcess.Dispose() }
+                } catch {
+                    Write-Warning "Superseded previous DEV cleanup deferred: $($_.Exception.Message)"
+                }
+                $journal | Add-Member -NotePropertyName reconciledPreviousDevCleanup -NotePropertyValue $cleanupState -Force
+                try { Save-Journal $journalPath $journal }
+                catch { Write-Warning 'Superseded previous DEV cleanup receipt could not be persisted' }
+            }
             # Collection is post-commit maintenance, never part of rollback.
             # Reuse the installed package's generation implementation and its
             # existing exclusive launch fence. A busy fence defers cleanup.
