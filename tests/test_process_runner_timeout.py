@@ -12,7 +12,7 @@ from ordax_dev_agent.process_runner import run_command
 
 class _StubbornProcess:
     pid = 12345
-    returncode = 1
+    returncode = None
 
     def __init__(self):
         self.stdout = io.StringIO()
@@ -20,6 +20,9 @@ class _StubbornProcess:
         self.timeouts = []
         self.killed = False
         self.wait_timeouts = []
+
+    def poll(self):
+        return self.returncode
 
     def communicate(self, *, timeout):
         if timeout is None:
@@ -34,6 +37,7 @@ class _StubbornProcess:
         if timeout is None:
             raise AssertionError("Unbounded process wait is forbidden")
         self.wait_timeouts.append(timeout)
+        self.returncode = 1
         return self.returncode
 
 
