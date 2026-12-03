@@ -145,6 +145,7 @@ try {
 if (-not (Test-Path $launcher)) { throw "Runtime launcher missing" }
 Copy-Item (Join-Path $root "scripts\windows\ordax-upgrade-quiesce.ps1") (Join-Path $stage "ordax-upgrade-quiesce.ps1")
 Copy-Item (Join-Path $root "scripts\windows\ordax-mcp-lifecycle.ps1") (Join-Path $stage "ordax-mcp-lifecycle.ps1")
+Copy-Item (Join-Path $root "scripts\windows\verify-previous-dev-subset.py") (Join-Path $stage "verify-previous-dev-subset.py")
 Copy-Item (Join-Path $root "scripts\windows\ordax-agent-watchdog.ps1") (Join-Path $stage "ordax-agent-watchdog.ps1")
 Copy-Item (Join-Path $root "scripts\windows\ordax-storage-health.ps1") (Join-Path $stage "ordax-storage-health.ps1")
 # The supervisor generation inventory comes from the SAME staged Python.

@@ -664,60 +664,65 @@ function Get-PreviousCommittedUpgrade {
 
 function Test-PreviousCommittedArchiveSubset {
     param([string]$PreviousRoot,[string]$ArchivePath)
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $zip=[IO.Compression.ZipFile]::OpenRead($ArchivePath)
-    $files=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)
+    # Use the package-owned bounded verifier instead of hashing thousands of
+    # files serially in this PowerShell scheduler process.
+    $privatePython = Join-Path $installRoot 'runtime\python.exe'
+    if (!(Test-Path -LiteralPath $privatePython -PathType Leaf)) {
+        throw 'ORDAX_PREVIOUS_DEV_PRIVATE_PYTHON_UNAVAILABLE'
+    }
+    $controllerRoot = Split-Path -Parent $PSCommandPath
+    $verifier = Join-Path $controllerRoot 'verify-previous-dev-subset.py'
+    if (!(Test-Path -LiteralPath $verifier -PathType Leaf)) {
+        $verifier = Join-Path (Join-Path $controllerRoot 'expanded-runtime') 'verify-previous-dev-subset.py'
+    }
+    if (!(Test-Path -LiteralPath $verifier -PathType Leaf) -or
+        $verifier.Contains('"') -or $PreviousRoot.Contains('"') -or $ArchivePath.Contains('"')) {
+        throw 'ORDAX_PREVIOUS_DEV_VERIFIER_UNAVAILABLE'
+    }
+    $start = [Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = $privatePython
+    $start.Arguments = '-I "' + $verifier + '" "' + $PreviousRoot + '" "' + $ArchivePath + '"'
+    $start.WorkingDirectory = $installRoot
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $child = [Diagnostics.Process]::Start($start)
+    if ($null -eq $child) { throw 'ORDAX_PREVIOUS_DEV_PROOF_PROCESS_UNAVAILABLE' }
     try {
-        foreach($entry in $zip.Entries) {
-            if($entry.FullName.EndsWith('/')) { continue }
-            $name=$entry.FullName.Replace('/','\')
-            if($files.ContainsKey($name)) { throw 'ORDAX_PREVIOUS_DEV_ARCHIVE_DUPLICATE_PATH' }
-            $files.Add($name,$entry)
+        $stdoutTask = $child.StandardOutput.ReadToEndAsync()
+        $stderrTask = $child.StandardError.ReadToEndAsync()
+        if (!$child.WaitForExit(480000)) {
+            try {
+                $child.Kill()
+                [void]$child.WaitForExit(5000)
+            } catch {}
+            throw 'ORDAX_PREVIOUS_DEV_PROOF_HARD_DEADLINE'
         }
-        $root=[IO.Path]::GetFullPath($PreviousRoot).TrimEnd('\')
-        $prefix=$root+'\'
-        $stack=[Collections.Generic.Stack[string]]::new()
-        $stack.Push($root)
-        $sha=[Security.Cryptography.SHA256]::Create()
-        $count=0; $bytes=[long]0; $python=$false
+        if (!$stdoutTask.Wait(3000) -or !$stderrTask.Wait(3000)) {
+            throw 'ORDAX_PREVIOUS_DEV_PROOF_OUTPUT_TIMEOUT'
+        }
+        $stdout = $stdoutTask.Result.Trim()
+        $stderr = $stderrTask.Result.Trim()
+        if ($child.ExitCode -ne 0) {
+            $match = [regex]::Match($stderr, '(?m)^(ORDAX_PREVIOUS_DEV_[A-Z_]+)')
+            $category = if ($match.Success) { $match.Groups[1].Value } else { 'ORDAX_PREVIOUS_DEV_PROOF_FAILED' }
+            throw $category
+        }
         try {
-            while($stack.Count) {
-                $dir=$stack.Pop()
-                foreach($d in [IO.Directory]::EnumerateDirectories($dir)) {
-                    if(([IO.File]::GetAttributes($d)-band [IO.FileAttributes]::ReparsePoint)-ne 0) { throw 'ORDAX_PREVIOUS_DEV_REPARSE_ENTRY' }
-                    if([IO.Path]::GetFileName($d) -ieq '__pycache__') { $stack.Push($d); continue }
-                    $relativeDirectory=[IO.Path]::GetFullPath($d).Substring($prefix.Length).TrimEnd([char]92)+[char]92
-                    $hasExpectedChild=$false
-                    foreach($key in $files.Keys) {
-                        if($key.StartsWith($relativeDirectory,[StringComparison]::OrdinalIgnoreCase)) { $hasExpectedChild=$true; break }
-                    }
-                    if(!$hasExpectedChild) { throw 'ORDAX_PREVIOUS_DEV_FOREIGN_DIRECTORY' }
-                    $stack.Push($d)
-                }
-                foreach($p in [IO.Directory]::EnumerateFiles($dir)) {
-                    if(([IO.File]::GetAttributes($p)-band [IO.FileAttributes]::ReparsePoint)-ne 0) { throw 'ORDAX_PREVIOUS_DEV_REPARSE_ENTRY' }
-                    $rel=[IO.Path]::GetFullPath($p).Substring($prefix.Length)
-                    if($rel -match '^(.*)\\__pycache__\\(.+)\.cpython-[0-9]+\.pyc$') {
-                        $sourceRelative=$Matches[1]+'\' + $Matches[2]+'.py'
-                        if(!$files.ContainsKey($sourceRelative)) { throw 'ORDAX_PREVIOUS_DEV_PYTHON_CACHE_SOURCE_MISSING' }
-                        continue
-                    }
-                    $e=$null
-                    if(!$files.TryGetValue($rel,[ref]$e)) { throw 'ORDAX_PREVIOUS_DEV_FOREIGN_FILE' }
-                    $info=[IO.FileInfo]::new($p)
-                    if($info.Length-ne [long]$e.Length) { throw 'ORDAX_PREVIOUS_DEV_FILE_SIZE_MISMATCH' }
-                    $a=[IO.File]::OpenRead($p); $b=$e.Open()
-                    try {
-                        if([BitConverter]::ToString($sha.ComputeHash($a))-cne [BitConverter]::ToString($sha.ComputeHash($b))) { throw 'ORDAX_PREVIOUS_DEV_FILE_HASH_MISMATCH' }
-                    } finally { $a.Dispose(); $b.Dispose() }
-                    if($rel-ieq 'runtime\python.exe') { $python=$true }
-                    $count++; $bytes+=$info.Length
-                }
-            }
-        } finally { $sha.Dispose() }
-        if($count-lt 10 -or !$python) { throw 'ORDAX_PREVIOUS_DEV_ARCHIVE_SUBSET_INCOMPLETE' }
-        return [pscustomobject]@{matchedFiles=$count;totalBytes=$bytes;runtimePython=$python}
-    } finally { $zip.Dispose() }
+            $proof = $stdout | ConvertFrom-Json -ErrorAction Stop
+        } catch {
+            throw 'ORDAX_PREVIOUS_DEV_PROOF_RECEIPT_INVALID'
+        }
+        if ($proof.matchedFiles -lt 10 -or $proof.runtimePython -ne $true -or $proof.totalBytes -lt 1) {
+            throw 'ORDAX_PREVIOUS_DEV_ARCHIVE_SUBSET_INCOMPLETE'
+        }
+        return [pscustomobject]@{
+            matchedFiles = [int]$proof.matchedFiles
+            totalBytes = [long]$proof.totalBytes
+            runtimePython = [bool]$proof.runtimePython
+        }
+    } finally { $child.Dispose() }
 }
 
 function Move-VerifiedCommittedPreviousRoot {
@@ -948,7 +953,12 @@ switch ($Operation) {
     'ReconcileUpgrade' {
         # Only reconcile a stopped pre-activation transaction with the
         # original owner installation still intact; never forge a success.
-        Assert-InstalledSource
+        # The installed 0.4.8 controller predates this operation. An external
+        # controller is accepted only after it is byte-matched to the journal's
+        # exact SHA-pinned portable candidate archive.
+        $installedController = [IO.Path]::GetFullPath($PSCommandPath) -ieq $lifecycle
+        if ($installedController) { Assert-InstalledSource }
+        else { Assert-InstalledProduct }
         if ($TransactionId -cnotmatch '^[0-9a-f]{32}$') {
             throw 'Invalid interrupted upgrade transaction ID'
         }
@@ -960,6 +970,24 @@ switch ($Operation) {
             $journal.phase -notin @('staged','applying') -or
             $journal.targetCommit -cnotmatch '^[0-9a-f]{40}$') {
             throw 'Reconcile requires an exact staged or interrupted DEV transaction'
+        }
+        if (!$installedController) {
+            if ($journal.schema -cne 'ordax.mcp-dev-upgrade/4' -or
+                $journal.sha256 -cnotmatch '^[0-9A-F]{64}$' -or
+                $journal.packageName -cne ("OrdaX-MCP-Dev-{0}.zip" -f $journal.targetCommit)) {
+                throw 'External recovery requires an exact schema-v4 DEV candidate'
+            }
+            $candidatePackage = Join-Path $tx $journal.packageName
+            if (!(Test-Path -LiteralPath $candidatePackage -PathType Leaf) -or
+                (Get-OwnerArchiveSha256 -Path $candidatePackage) -cne $journal.sha256) {
+                throw 'External recovery candidate archive integrity mismatch'
+            }
+            Assert-DevArchive -ArchivePath $candidatePackage -Commit $journal.targetCommit
+            $verifiedBootstrap = Assert-VerifiedUpgradeBootstrap -ArchivePath $candidatePackage -Commit $journal.targetCommit
+            if ([IO.Path]::GetFullPath($PSCommandPath) -ine
+                [IO.Path]::GetFullPath((Join-Path $verifiedBootstrap 'ordax-mcp-lifecycle.ps1'))) {
+                throw 'External recovery controller is not the pinned candidate lifecycle'
+            }
         }
         $upgrade = Get-CanonicalScheduledTask -Name $upgradeTaskName
         if ($upgrade -and $upgrade.State -in @('Running','Queued')) {
@@ -975,18 +1003,41 @@ switch ($Operation) {
                 throw 'Canonical upgrade task belongs to a different transaction'
             }
         }
-        if ((Test-Path -LiteralPath ($installRoot + '.previous-dev')) -or
-            (Test-Path -LiteralPath (Join-Path $tx 'failed-candidate'))) {
-            throw 'Interrupted upgrade has moved Runtime directories; inspect first'
+        $previous = $installRoot + '.previous-dev'
+        $superseded = Join-Path $tx 'superseded-previous-dev'
+        $failed = Join-Path $tx 'failed-candidate'
+        if ((Test-Path -LiteralPath $superseded) -or (Test-Path -LiteralPath $failed)) {
+            throw 'Interrupted upgrade has moved Runtime directories; inspect before reconciliation'
         }
         $installed = Read-OwnerJsonDocument -Path (Join-Path $installRoot 'product-manifest.json')
-        if ($installed.runtime_source_commit -ceq $journal.targetCommit) {
-            throw 'Installed candidate cannot be marked rolled back'
+        if ($installed.product -cne 'OrdaX MCP' -or
+            $installed.runtime -cne 'ORDAX Runtime.exe' -or
+            $installed.runtime_source_commit -cnotmatch '^[0-9a-f]{40}$' -or
+            $installed.runtime_source_commit -ceq $journal.targetCommit -or
+            !(Test-Path -LiteralPath $launcher -PathType Leaf)) {
+            throw 'Installed Runtime provenance does not prove pre-activation recovery'
+        }
+        # Prove that the installed source is still the latest committed
+        # installation. This is read-only and does not hash previous-dev.
+        [void](Get-PreviousCommittedUpgrade -CurrentCommit ([string]$installed.runtime_source_commit))
+        $preservedPreviousDev = $false
+        if (Test-Path -LiteralPath $previous) {
+            $previousItem = Get-Item -LiteralPath $previous -Force -ErrorAction Stop
+            if (!$previousItem.PSIsContainer -or
+                (($previousItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) {
+                throw 'Pre-existing previous DEV root identity is unsafe'
+            }
+            # This directory predates activation and remains untouched. The
+            # next verified candidate will prove it against its committed ZIP
+            # before it may atomically move it into that new transaction.
+            $preservedPreviousDev = $true
         }
         $journal.phase = 'recovery-required'
-        # The same check safely covers a stale staged journal (task failed
-        # before writing applying) and a pre-activation interruption.
-        $journal | Add-Member -NotePropertyName error -NotePropertyValue 'Staged or interrupted before atomic activation; original Runtime intact' -Force
+        $journal | Add-Member -NotePropertyName recoveryKind -NotePropertyValue 'pre-activation-timeout' -Force
+        $journal | Add-Member -NotePropertyName activationState -NotePropertyValue 'not-started' -Force
+        $journal | Add-Member -NotePropertyName installedSourceCommit -NotePropertyValue ([string]$installed.runtime_source_commit) -Force
+        $journal | Add-Member -NotePropertyName preservedPreviousDevResidue -NotePropertyValue $preservedPreviousDev -Force
+        $journal | Add-Member -NotePropertyName error -NotePropertyValue 'Upgrade task ended before activation; installed source remains the latest committed Runtime; original Runtime intact; pre-existing previous-dev residue was preserved without movement' -Force
         Save-Journal $journalPath $journal
         Write-Output ("ORDAX_MCP_DEV_RECOVERY_RECORDED transaction={0}" -f $TransactionId)
     }
