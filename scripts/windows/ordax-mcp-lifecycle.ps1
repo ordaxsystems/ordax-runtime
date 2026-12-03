@@ -8,7 +8,10 @@ param(
     [string]$PackagePath = '',
     [string]$PackageSha256 = '',
     [string]$ExpectedCommit = '',
-    [string]$TransactionId = ''
+    [string]$TransactionId = '',
+    [string]$BootstrapPackagePath = '',
+    [string]$BootstrapPackageSha256 = '',
+    [string]$BootstrapCommit = ''
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -954,8 +957,8 @@ switch ($Operation) {
         # Only reconcile a stopped pre-activation transaction with the
         # original owner installation still intact; never forge a success.
         # The installed 0.4.8 controller predates this operation. An external
-        # controller is accepted only after it is byte-matched to the journal's
-        # exact SHA-pinned portable candidate archive.
+        # controller is pinned to its own independently verified candidate;
+        # the interrupted transaction archive is validated separately.
         $installedController = [IO.Path]::GetFullPath($PSCommandPath) -ieq $lifecycle
         if ($installedController) { Assert-InstalledSource }
         else { Assert-InstalledProduct }
@@ -983,10 +986,23 @@ switch ($Operation) {
                 throw 'External recovery candidate archive integrity mismatch'
             }
             Assert-DevArchive -ArchivePath $candidatePackage -Commit $journal.targetCommit
-            $verifiedBootstrap = Assert-VerifiedUpgradeBootstrap -ArchivePath $candidatePackage -Commit $journal.targetCommit
+            if (!( [IO.Path]::IsPathRooted($BootstrapPackagePath) ) -or
+                $BootstrapPackageSha256 -cnotmatch '^[0-9A-F]{64}$' -or
+                $BootstrapCommit -cnotmatch '^[0-9a-f]{40}$' -or
+                !(Test-Path -LiteralPath $BootstrapPackagePath -PathType Leaf) -or
+                (Split-Path -Leaf $BootstrapPackagePath) -cne ("OrdaX-MCP-Dev-{0}.zip" -f $BootstrapCommit)) {
+                throw 'External recovery requires a separately pinned bootstrap candidate archive'
+            }
+            if ((Get-OwnerArchiveSha256 -Path $BootstrapPackagePath) -cne $BootstrapPackageSha256) {
+                throw 'External recovery bootstrap archive integrity mismatch'
+            }
+            Assert-DevArchive -ArchivePath $BootstrapPackagePath -Commit $BootstrapCommit
+            $verifiedBootstrap = Assert-VerifiedUpgradeBootstrap -ArchivePath $BootstrapPackagePath -Commit $BootstrapCommit
+            $journal | Add-Member -NotePropertyName recoveryBootstrapCommit -NotePropertyValue $BootstrapCommit -Force
+            $journal | Add-Member -NotePropertyName recoveryBootstrapSha256 -NotePropertyValue $BootstrapPackageSha256 -Force
             if ([IO.Path]::GetFullPath($PSCommandPath) -ine
                 [IO.Path]::GetFullPath((Join-Path $verifiedBootstrap 'ordax-mcp-lifecycle.ps1'))) {
-                throw 'External recovery controller is not the pinned candidate lifecycle'
+                throw 'External recovery controller is not the separately pinned bootstrap lifecycle'
             }
         }
         $upgrade = Get-CanonicalScheduledTask -Name $upgradeTaskName
