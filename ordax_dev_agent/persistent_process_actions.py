@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from dataclasses import dataclass
 from typing import Any
@@ -1118,20 +1119,38 @@ class PersistentProcessActions:
         root = self._process_root(project)
         candidates: list[dict[str, Any]] = []
         if root.is_dir():
-            for path in root.glob("*.json"):
+            paths = tuple(root.glob("*.json"))
+
+            def read_receipt(path: Path) -> tuple[Path, Any] | None:
                 try:
-                    state = json.loads(path.read_text(encoding="utf-8"))
-                    if not isinstance(state, dict):
-                        continue
-                    process_id = str(state.get("process_id") or "")
-                    started = float(state.get("started_at_unix") or 0)
-                    if not 0 <= started < 1e12:
-                        continue
-                    if path.stem == process_id and self._scope_identity_matches(project, state):
-                        uuid.UUID(process_id)
-                        candidates.append(state)
+                    return path, json.loads(path.read_text(encoding="utf-8"))
                 except (OSError, ValueError, TypeError, json.JSONDecodeError):
-                    continue
+                    return None
+
+            # Windows filesystem filters/antivirus can make serial historical
+            # receipt reads dominate mission recovery. Bound parallel I/O so a
+            # large history remains responsive without adding a second index/store.
+            if paths:
+                with ThreadPoolExecutor(
+                    max_workers=min(16, len(paths)),
+                    thread_name_prefix="ordax-process-list",
+                ) as executor:
+                    for item in executor.map(read_receipt, paths):
+                        if item is None:
+                            continue
+                        path, state = item
+                        if not isinstance(state, dict):
+                            continue
+                        try:
+                            process_id = str(state.get("process_id") or "")
+                            started = float(state.get("started_at_unix") or 0)
+                            if not 0 <= started < 1e12:
+                                continue
+                            if path.stem == process_id and self._scope_identity_matches(project, state):
+                                uuid.UUID(process_id)
+                                candidates.append(state)
+                        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                            continue
         total_registered = len(candidates)
         if mission_id is not None:
             candidates = [
