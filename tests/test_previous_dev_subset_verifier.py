@@ -91,6 +91,33 @@ class PreviousDevSubsetVerifierTests(unittest.TestCase):
         with self.assertRaisesRegex(VERIFIER.ProofError, "ARCHIVE_DUPLICATE_PATH"):
             VERIFIER.verify(str(self.previous), str(self.archive_path))
 
+    def test_parallel_metadata_scan_handles_many_entries(self) -> None:
+        count, total = self._populate()
+        extras = []
+        for number in range(160):
+            relative = f"runtime/Lib/parallel/entry-{number:03d}.py"
+            data = f"payload-{number}".encode("utf-8")
+            local = self.previous.joinpath(*relative.split("/"))
+            local.parent.mkdir(parents=True, exist_ok=True)
+            local.write_bytes(data)
+            extras.append((relative, data))
+            total += len(data)
+        with zipfile.ZipFile(self.archive_path, "a", zipfile.ZIP_DEFLATED) as archive:
+            for relative, data in extras:
+                archive.writestr(relative, data)
+        result = VERIFIER.verify(str(self.previous), str(self.archive_path))
+        self.assertEqual(result["matchedFiles"], count + len(extras))
+        self.assertEqual(result["totalBytes"], total)
+        self.assertTrue(result["runtimePython"])
+
+    def test_rejects_foreign_directory_before_hashing(self) -> None:
+        self._populate()
+        foreign = self.previous / "unlisted-directory"
+        foreign.mkdir()
+        (foreign / "extra.bin").write_bytes(b"unlisted")
+        with self.assertRaisesRegex(VERIFIER.ProofError, "FOREIGN_DIRECTORY"):
+            VERIFIER.verify(str(self.previous), str(self.archive_path))
+
     def test_rejects_symlink_in_previous_tree_when_supported(self) -> None:
         self._populate()
         link = self.previous / "runtime" / "link"
@@ -118,7 +145,10 @@ class PreviousDevSubsetIntegrationContractTests(unittest.TestCase):
         self.assertIn("verify-previous-dev-subset.py", builder)
         self.assertIn("max_workers=_MAX_WORKERS", verifier)
         self.assertIn("_MAX_WORKERS = 8", verifier)
-        self.assertIn("followlinks=False", verifier)
+        self.assertIn("os.scandir(base)", verifier)
+        self.assertIn("follow_symlinks=False", verifier)
+        self.assertIn("as_completed(futures)", verifier)
+        self.assertIn("_MAX_METADATA_BATCH = 128", verifier)
 
 
     def test_reconcile_marks_only_pre_activation_and_preserves_residual_directory(self) -> None:

@@ -247,7 +247,10 @@ class AgentSelfHealScriptTests(unittest.TestCase):
             "ORDAX_PREVIOUS_DEV_FILE_HASH_MISMATCH",
             r"runtime\\python.exe",
             "ORDAX_PREVIOUS_DEV_PYTHON_CACHE_SOURCE_MISSING",
-            "followlinks=False",
+            "os.scandir(base)",
+            "follow_symlinks=False",
+            "as_completed(futures)",
+            "_MAX_METADATA_BATCH = 128",
             "matchedFiles",
         ):
             self.assertIn(marker, verifier)
