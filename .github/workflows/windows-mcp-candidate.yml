@@ -18,6 +18,9 @@ on:
       - "scripts/windows/ordax-agent-watchdog.ps1"
       - "scripts/windows/ordax-storage-health.ps1"
       - "tests/test_windows_mcp_distribution.py"
+      - "scripts/windows/verify-previous-dev-subset.py"
+      - "tests/test_previous_dev_subset_verifier.py"
+      - "tests/test_agent_self_heal_scripts.py"
       # This installer pip-installs the exact Runtime project source, not a
       # hand-picked set of entrypoints. Keep these package roots byte-for-byte
       # aligned with tool.setuptools.packages.find.include in pyproject.toml.
@@ -60,7 +63,7 @@ jobs:
       - name: Check canonical independent installer ownership
         shell: pwsh
         run: |
-          python -m unittest tests.test_windows_mcp_distribution tests.test_windows_embedded_python_source tests.test_windows_runtime_self_heal tests.test_agent_self_heal_scripts
+          python -m unittest tests.test_windows_mcp_distribution tests.test_previous_dev_subset_verifier tests.test_windows_embedded_python_source tests.test_windows_runtime_self_heal tests.test_agent_self_heal_scripts
           if ($LASTEXITCODE -ne 0) { throw 'MCP distribution source contract failed' }
           $tokens = $null
           $errors = $null
