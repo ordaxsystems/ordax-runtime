@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -206,6 +207,46 @@ class PersistentProcessActionsTests(unittest.TestCase):
         self.assertTrue(all(not item["running"] for item in result.data["processes"]))
         self.assertTrue(all(not item["ownership_valid"] for item in result.data["processes"]))
         self.assertTrue(all("token" not in item for item in result.data["processes"]))
+
+    def test_process_list_reads_receipts_with_bounded_concurrency(self):
+        project = self.registry._project({"project": "demo"})
+        root = self.registry._process_root(project)
+        root.mkdir(parents=True, exist_ok=True)
+        for index in range(48):
+            process_id = f"00000000-0000-4000-8002-{index + 1:012x}"
+            (root / f"{process_id}.json").write_text(json.dumps({
+                "process_id": process_id,
+                "project": "demo",
+                "state": "exited",
+                "manager_pid": 0,
+                "started_at_unix": time.time() - index,
+                "argv": ["python", "-c", "pass"],
+            }), encoding="utf-8")
+
+        lock = threading.Lock()
+        active_reads = 0
+        maximum_active_reads = 0
+        original_read_text = Path.read_text
+
+        def slow_read_text(path, *args, **kwargs):
+            nonlocal active_reads, maximum_active_reads
+            with lock:
+                active_reads += 1
+                maximum_active_reads = max(maximum_active_reads, active_reads)
+            try:
+                time.sleep(0.01)
+                return original_read_text(path, *args, **kwargs)
+            finally:
+                with lock:
+                    active_reads -= 1
+
+        with patch.object(Path, "read_text", new=slow_read_text):
+            result = self.registry.execute("process.list", {"project": "demo"})
+
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(48, result.data["total_registered"])
+        self.assertGreater(maximum_active_reads, 1)
+        self.assertLessEqual(maximum_active_reads, 16)
 
     def test_list_batches_legacy_manager_commandline_ownership_probes(self):
         project = self.registry._project({"project": "demo"})
