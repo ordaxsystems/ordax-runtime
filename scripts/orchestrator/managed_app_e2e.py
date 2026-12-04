@@ -46,8 +46,9 @@ def run():
                 status = session.read('status')
                 projects = session.read('projects_list')
                 if (status['autonomousExecution'] is not False
-                        or status.get('analysisAvailable') is not True
-                        or status.get('analysisMode') != 'app_owned'
+                        or status.get('analysisAvailable') is not False
+                        or status.get('analysisMode') != 'gpt_via_forge_mcp'
+                        or status.get('engine') != 'passive-app'
                         or 'coordinatorAvailable' in status
                         or projects['projects'] != []):
                     raise RuntimeError('managed_fixture_state_mismatch')
@@ -93,7 +94,11 @@ def run():
                             'ordax_dev_agent.orchestrator_app_launcher.subprocess.Popen', side_effect=capture):
                         result = execute_orchestrator_app_status(plane, job,
                             installation_provider=lambda: product_installation)
-                    if not result.ok or result.data['status']['engine'] != 'app-owned' or len(calls) < 4:
+                    if (not result.ok
+                            or result.data['status'].get('engine') != 'passive-app'
+                            or result.data['status'].get('analysisAvailable') is not False
+                            or result.data['status'].get('analysisMode') != 'gpt_via_forge_mcp'
+                            or len(calls) < 4):
                         raise RuntimeError('managed_fixture_product_execution_mismatch')
                 print(json.dumps({'schema':'ordax.orchestrator-managed-app-e2e/1', 'ok':True,
                     'productTaskExecutor':True, 'freshProductAuthorization':True,
