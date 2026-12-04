@@ -564,6 +564,28 @@ PRODUCT_TYPED_ACTIONS: dict[str, ProductActionSpec] = {
         project_required=False,
         effect="write",
     ),
+    "computer.transfer_begin": ProductActionSpec(
+        "computer.transfer_begin", "computer.transfer_begin",
+        frozenset({"path", "size_bytes", "sha256", "expected_sha256", "create"}),
+        project_required=False, effect="write",
+    ),
+    "computer.transfer_status": ProductActionSpec(
+        "computer.transfer_status", "computer.transfer_status",
+        frozenset({"transfer_id"}), project_required=False,
+    ),
+    "computer.transfer_chunk": ProductActionSpec(
+        "computer.transfer_chunk", "computer.transfer_chunk",
+        frozenset({"transfer_id", "offset", "data_base64", "text_utf8"}),
+        project_required=False, effect="write",
+    ),
+    "computer.transfer_commit": ProductActionSpec(
+        "computer.transfer_commit", "computer.transfer_commit",
+        frozenset({"transfer_id"}), project_required=False, effect="write",
+    ),
+    "computer.transfer_abort": ProductActionSpec(
+        "computer.transfer_abort", "computer.transfer_abort",
+        frozenset({"transfer_id"}), project_required=False, effect="write",
+    ),
     "project.text_write": ProductActionSpec("project.text_write", "project.text_write", frozenset({"project", "path", "content", "expected_sha256", "create"}), effect="write"),
     "project.text_patch": ProductActionSpec("project.text_patch", "project.text_patch", frozenset({"project", "path", "expected_sha256", "replacements"}), effect="write"),
     "blender.live_status": ProductActionSpec("blender.live_status", "blender.live_status", frozenset({"project"})),
