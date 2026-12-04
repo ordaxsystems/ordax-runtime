@@ -59,7 +59,11 @@ def run():
                 listed_scope = projects.get('projectScope') if type(projects) is dict else None
                 project = project_rows[0] if isinstance(project_rows, list) and len(project_rows) == 1 else None
                 project_id = project.get('id') if type(project) is dict else None
-                work_state = session.read('work_list', {'projectId': project_id}) if project_id else {}
+                coordinators_state = session.read('orchestrators_list', {'projectId': project_id}) if project_id else {}
+                coordinator_rows = coordinators_state.get('orchestrators') if type(coordinators_state) is dict else None
+                coordinator = coordinator_rows[0] if isinstance(coordinator_rows, list) and len(coordinator_rows) == 1 else None
+                coordinator_id = coordinator.get('id') if type(coordinator) is dict else None
+                work_state = session.read('work_list', {'projectId': project_id, 'orchestratorId': coordinator_id}) if project_id and coordinator_id else {}
                 if (status['autonomousExecution'] is not False
                         or status.get('analysisAvailable') is not False
                         or status.get('analysisMode') != 'gpt_via_forge_mcp'
@@ -77,6 +81,9 @@ def run():
                         or not isinstance(listed_scope, dict)
                         or listed_scope.get('projectId') != project_id
                         or listed_scope.get('mode') != 'dedicated'
+                        or not isinstance(coordinator, dict)
+                        or coordinator.get('name') != 'Administrador OrdaX OS'
+                        or coordinator.get('status') != 'ready'
                         or work_state.get('works') != []):
                     raise RuntimeError('managed_fixture_state_mismatch')
                 phase = 'managed_lease_renewal'
@@ -88,7 +95,8 @@ def run():
                         or session._client._session_id != original_session
                         or bytes(session._client._key) == old_key
                         or session.read('projects_list').get('projectScope', {}).get('projectId') != project_id
-                        or session.read('work_list', {'projectId': project_id}).get('works') != []):
+                        or len(session.read('orchestrators_list', {'projectId': project_id}).get('orchestrators', [])) != 1
+                        or session.read('work_list', {'projectId': project_id, 'orchestratorId': coordinator_id}).get('works') != []):
                     raise RuntimeError('managed_fixture_renewal_mismatch')
                 phase = 'managed_session_close'
                 session.close()
