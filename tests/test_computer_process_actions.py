@@ -6,13 +6,13 @@ import unittest
 import sys
 import json
 from dataclasses import replace
-from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import patch
 
 from ordax_dev_agent.actions import ActionRegistry
 from ordax_dev_agent.config import AgentConfig
 from ordax_dev_agent.computer_activity import bind_product_execution_provenance
+from ordax_dev_agent.computer_filesystem_actions import ComputerAccessPolicy
 from ordax_dev_agent.product_action_scope import (COMPUTER_DEVICE_ACTIONS, DEVICE_BLENDER_ACTIONS, REPOSITORY_CATALOG_DEVICE_ACTIONS)
 
 
@@ -38,6 +38,13 @@ class ComputerProcessActionsTests(unittest.TestCase):
         )
         self._activate_registry(self.registry)
 
+    def _policy(self, *, enabled=True, full_access=True):
+        return ComputerAccessPolicy(
+            enabled=enabled, full_access=full_access,
+            full_filesystem=full_access, allowed_roots=(),
+            allowed_applications=(),
+        )
+
     def _activate_registry(self, registry):
         original = registry.execute
         def execute(action, payload):
@@ -60,8 +67,8 @@ class ComputerProcessActionsTests(unittest.TestCase):
     def test_device_process_namespace_is_separate_and_owner_scoped(self):
         registry = self._device_registry()
         with patch(
-            "ordax_dev_agent.computer_filesystem_actions.load_computer_access_policy",
-            return_value=SimpleNamespace(enabled=True, full_access=True),
+            "ordax_dev_agent.computer_filesystem_actions.effective_computer_access_policy",
+            return_value=self._policy(),
         ):
             scope = registry._device_process_scope()
             path = registry._process_state_path(scope, "66666666-6666-4666-8666-666666666666")
@@ -90,8 +97,8 @@ class ComputerProcessActionsTests(unittest.TestCase):
     def test_listing_preserves_old_live_process_and_bounds_history(self):
         registry = self._device_registry()
         with patch(
-            "ordax_dev_agent.computer_filesystem_actions.load_computer_access_policy",
-            return_value=SimpleNamespace(enabled=True, full_access=True),
+            "ordax_dev_agent.computer_filesystem_actions.effective_computer_access_policy",
+            return_value=self._policy(),
         ):
             scope = registry._device_process_scope()
             registry._process_root(scope).mkdir(parents=True)
@@ -143,8 +150,8 @@ class ComputerProcessActionsTests(unittest.TestCase):
     def test_mission_checkpoint_is_visible_without_id_and_advisory(self):
         registry = self._device_registry()
         with patch(
-            "ordax_dev_agent.computer_filesystem_actions.load_computer_access_policy",
-            return_value=SimpleNamespace(enabled=True, full_access=True),
+            "ordax_dev_agent.computer_filesystem_actions.effective_computer_access_policy",
+            return_value=self._policy(),
         ):
             scope = registry._device_process_scope()
             registry._process_root(scope).mkdir(parents=True)
@@ -186,8 +193,8 @@ class ComputerProcessActionsTests(unittest.TestCase):
     def test_mission_checkpoint_only_reads_complete_bounded_log_tail(self):
         registry = self._device_registry()
         with patch(
-            "ordax_dev_agent.computer_filesystem_actions.load_computer_access_policy",
-            return_value=SimpleNamespace(enabled=True, full_access=True),
+            "ordax_dev_agent.computer_filesystem_actions.effective_computer_access_policy",
+            return_value=self._policy(),
         ):
             scope = registry._device_process_scope()
             registry._process_root(scope).mkdir(parents=True)
@@ -218,8 +225,8 @@ class ComputerProcessActionsTests(unittest.TestCase):
     def test_mission_metadata_requires_safe_labels_and_id(self):
         registry = self._device_registry()
         with patch(
-            "ordax_dev_agent.computer_filesystem_actions.load_computer_access_policy",
-            return_value=SimpleNamespace(enabled=True, full_access=True),
+            "ordax_dev_agent.computer_filesystem_actions.effective_computer_access_policy",
+            return_value=self._policy(),
         ), patch("ordax_dev_agent.persistent_process_actions.subprocess.Popen") as spawn:
             for env in (
                 {"ORDAX_MISSION_ID": "../escape"},
@@ -235,24 +242,26 @@ class ComputerProcessActionsTests(unittest.TestCase):
                     self.assertFalse(result.ok)
             spawn.assert_not_called()
 
-    def test_device_process_requires_full_access_and_valid_device_identity(self):
+    def test_device_process_requires_account_activation_and_valid_device_identity(self):
         registry = self._device_registry()
-        for policy in (SimpleNamespace(enabled=False, full_access=True),
-                       SimpleNamespace(enabled=True, full_access=False)):
-            with patch("ordax_dev_agent.computer_filesystem_actions.load_computer_access_policy", return_value=policy):
-                denied = registry.execute("computer.process_list", {})
-                self.assertFalse(denied.ok)
-        with patch("ordax_dev_agent.computer_filesystem_actions.load_computer_access_policy",
-                   return_value=SimpleNamespace(enabled=True, full_access=True)):
-            invalid = ActionRegistry(replace(registry.config, device_id=None))
-            result = invalid.execute("computer.process_list", {})
-            self.assertFalse(result.ok)
+        # The authenticated activation remains effective even when the base
+        # local policy is disabled; local configuration is not the authority.
+        with patch("ordax_dev_agent.computer_filesystem_actions.effective_computer_access_policy",
+                   return_value=self._policy(enabled=True, full_access=True)):
+            allowed = registry.execute("computer.process_list", {})
+            self.assertTrue(allowed.ok, allowed.summary)
+        unbound = ActionRegistry(replace(registry.config, device_id=registry.config.device_id))
+        denied = unbound.execute("computer.process_list", {})
+        self.assertFalse(denied.ok)
+        invalid = ActionRegistry(replace(registry.config, device_id=None))
+        result = invalid.execute("computer.process_list", {})
+        self.assertFalse(result.ok)
 
     def test_supervised_device_process_start_status_logs_and_stop(self):
         registry = self._device_registry()
         process_id = None
-        with patch("ordax_dev_agent.computer_filesystem_actions.load_computer_access_policy",
-                   return_value=SimpleNamespace(enabled=True, full_access=True)):
+        with patch("ordax_dev_agent.computer_filesystem_actions.effective_computer_access_policy",
+                   return_value=self._policy()):
             try:
                 started = registry.execute("computer.process_start", {
                     "argv": [sys.executable, "-u", "-c",
@@ -290,8 +299,8 @@ class ComputerProcessActionsTests(unittest.TestCase):
 
         registry = self._device_registry()
         with patch(
-            "ordax_dev_agent.computer_filesystem_actions.load_computer_access_policy",
-            return_value=SimpleNamespace(enabled=True, full_access=True),
+            "ordax_dev_agent.computer_filesystem_actions.effective_computer_access_policy",
+            return_value=self._policy(),
         ):
             for state, returncode, trusted, expected_ok, expected_summary in (
                 ("exited", 0, True, True, "persistent process completed"),
@@ -347,8 +356,8 @@ class ComputerProcessActionsTests(unittest.TestCase):
 
         registry = self._device_registry()
         with patch(
-            "ordax_dev_agent.computer_filesystem_actions.load_computer_access_policy",
-            return_value=SimpleNamespace(enabled=True, full_access=True),
+            "ordax_dev_agent.computer_filesystem_actions.effective_computer_access_policy",
+            return_value=self._policy(),
         ), patch(
             "ordax_dev_agent.persistent_process_actions.subprocess.Popen",
             return_value=ExitedManager(),
@@ -381,8 +390,8 @@ class ComputerProcessActionsTests(unittest.TestCase):
         ))
         with (
             patch(
-                "ordax_dev_agent.computer_filesystem_actions.load_computer_access_policy",
-                return_value=SimpleNamespace(enabled=True, full_access=True),
+                "ordax_dev_agent.computer_filesystem_actions.effective_computer_access_policy",
+                return_value=self._policy(),
             ),
             patch.dict(os.environ, {"ORDAX_RUNTIME_HOST_PROFILE": "ordax-desktop"}),
             patch.object(sys, "frozen", True, create=True),
@@ -433,8 +442,8 @@ class ComputerProcessActionsTests(unittest.TestCase):
                 )
             return raw
         with patch(
-            "ordax_dev_agent.computer_filesystem_actions.load_computer_access_policy",
-            return_value=SimpleNamespace(enabled=True, full_access=True),
+            "ordax_dev_agent.computer_filesystem_actions.effective_computer_access_policy",
+            return_value=self._policy(),
         ), patch(
             "ordax_dev_agent.persistent_process_actions.subprocess.Popen",
             return_value=manager,
