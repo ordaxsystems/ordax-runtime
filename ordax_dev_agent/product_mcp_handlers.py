@@ -1112,6 +1112,78 @@ def computer_path_remove(
     )
 
 
+def computer_transfer_begin(
+    device_id: str,
+    path: str,
+    size_bytes: int,
+    sha256: str,
+    expected_sha256: str | None = None,
+    create: bool = False,
+    space_id: str | None = None,
+) -> dict[str, Any]:
+    arguments: dict[str, Any] = {
+        "path": path, "size_bytes": size_bytes, "sha256": sha256, "create": create,
+    }
+    if expected_sha256 is not None:
+        arguments["expected_sha256"] = expected_sha256
+    return _invoke(
+        device_id=device_id, action="computer.transfer_begin",
+        project=None, space_id=space_id, arguments=arguments,
+    )
+
+
+def computer_transfer_status(
+    device_id: str,
+    transfer_id: str,
+    space_id: str | None = None,
+) -> dict[str, Any]:
+    return _invoke(
+        device_id=device_id, action="computer.transfer_status",
+        project=None, space_id=space_id, arguments={"transfer_id": transfer_id},
+    )
+
+
+def computer_transfer_chunk(
+    device_id: str,
+    transfer_id: str,
+    offset: int,
+    data_base64: str | None = None,
+    text_utf8: str | None = None,
+    space_id: str | None = None,
+) -> dict[str, Any]:
+    arguments: dict[str, Any] = {"transfer_id": transfer_id, "offset": offset}
+    if data_base64 is not None:
+        arguments["data_base64"] = data_base64
+    if text_utf8 is not None:
+        arguments["text_utf8"] = text_utf8
+    return _invoke(
+        device_id=device_id, action="computer.transfer_chunk",
+        project=None, space_id=space_id, arguments=arguments,
+    )
+
+
+def computer_transfer_commit(
+    device_id: str,
+    transfer_id: str,
+    space_id: str | None = None,
+) -> dict[str, Any]:
+    return _invoke(
+        device_id=device_id, action="computer.transfer_commit",
+        project=None, space_id=space_id, arguments={"transfer_id": transfer_id},
+    )
+
+
+def computer_transfer_abort(
+    device_id: str,
+    transfer_id: str,
+    space_id: str | None = None,
+) -> dict[str, Any]:
+    return _invoke(
+        device_id=device_id, action="computer.transfer_abort",
+        project=None, space_id=space_id, arguments={"transfer_id": transfer_id},
+    )
+
+
 def blender_status(device_id: str, project: str, space_id: str | None = None) -> dict[str, Any]:
     return _invoke(device_id=device_id, action="blender.live_status", project=project, space_id=space_id, arguments={"project": project})
 
