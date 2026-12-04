@@ -246,6 +246,8 @@ class ComputerFilesystemActions:
 
         status = policy.public()
         status["host_administrative_status"] = _host_administrative_status()
+        status["authorization_source"] = "account_device_activation"
+        status["activation_required"] = not policy.enabled
         # Execution capability presence is distinct from authorization: remote
         # Owner grants are still resolved by the canonical Control Plane.
         device_actions = (
@@ -412,7 +414,8 @@ class ComputerFilesystemActions:
                     resolved = child.resolve(strict=False)
                 except OSError:
                     resolved = child.absolute()
-                allowed = _path_allowed(resolved, policy)
+                # A directory listing may show a link, but never treat its target as traversable.
+                allowed = not child.is_symlink() and _path_allowed(resolved, policy)
                 kind = "directory" if child.is_dir() else "file" if child.is_file() else "other"
                 item: dict[str, Any] = {
                     "path": str(child),
