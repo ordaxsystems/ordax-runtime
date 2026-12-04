@@ -126,6 +126,37 @@ class ProductMcpServerTests(unittest.TestCase):
         self.assertIsNone(info["space_id"])
         self.assertEqual(info["arguments"]["argv"], ["node", "--version"])
 
+    def test_device_file_transfer_tools_route_exact_arguments_without_project(self):
+        begin = server.computer_transfer_begin(
+            "dev-1", "C:/work/image.webp", 1234, "a" * 64,
+            expected_sha256="b" * 64, create=False, space_id="space-1",
+        )
+        chunk = server.computer_transfer_chunk(
+            "dev-1", "transfer-1", 0, data_base64="YQ==", space_id="space-1",
+        )
+        status = server.computer_transfer_status("dev-1", "transfer-1", "space-1")
+        commit = server.computer_transfer_commit("dev-1", "transfer-1", "space-1")
+        abort = server.computer_transfer_abort("dev-1", "transfer-2", "space-1")
+        self.assertTrue(all(result["status"] == "succeeded"
+                            for result in (begin, chunk, status, commit, abort)))
+        calls = [call[2] for instance in FakeClient.instances
+                 for call in instance.calls if call[0] == "submit"]
+        self.assertEqual([call["action"] for call in calls], [
+            "computer.transfer_begin", "computer.transfer_chunk",
+            "computer.transfer_status", "computer.transfer_commit",
+            "computer.transfer_abort",
+        ])
+        self.assertTrue(all(call["device_id"] == "dev-1" for call in calls))
+        self.assertTrue(all(call["project"] is None for call in calls))
+        self.assertTrue(all(call["space_id"] == "space-1" for call in calls))
+        self.assertEqual(calls[0]["arguments"], {
+            "path": "C:/work/image.webp", "size_bytes": 1234,
+            "sha256": "a" * 64, "expected_sha256": "b" * 64, "create": False,
+        })
+        self.assertEqual(calls[1]["arguments"], {
+            "transfer_id": "transfer-1", "offset": 0, "data_base64": "YQ==",
+        })
+
     def test_session_and_targets_use_environment_token(self):
         self.assertEqual(server.product_session()["subject_id"], "user:1")
         targets = server.product_targets("space-1")
