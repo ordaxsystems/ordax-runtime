@@ -15,7 +15,11 @@ from ordax_dev_agent.orchestrator_app_bridge import ExpectedOrchestratorIdentity
 from ordax_dev_agent.orchestrator_app_launcher import VerifiedOrchestratorInstallation, launch_verified_orchestrator
 
 
+phase = 'preflight'
+
+
 def run():
+    global phase
     phase = 'preflight'
     if os.name != 'nt' or os.environ.get('GITHUB_ACTIONS') != 'true':
         raise RuntimeError('managed_fixture_requires_windows_ci')
