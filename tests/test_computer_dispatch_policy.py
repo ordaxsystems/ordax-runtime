@@ -31,27 +31,28 @@ class ComputerDispatchPolicyTests(unittest.TestCase):
             "enabled": enabled, "full_access": True,
         }}), encoding="utf-8")
 
-    def test_disabled_policy_blocks_every_computer_handler_before_side_effects(self):
-        self.policy(False)
+    def test_missing_account_grant_blocks_every_device_handler_before_side_effects(self):
+        # Even a local settings file claiming full access cannot mint the
+        # account-owned, device-bound grant.
+        self.policy(True)
         for action in COMPUTER_DEVICE_ACTIONS - {"computer.access_status"}:
             with self.subTest(action=action):
                 handler = Mock(return_value=ActionResult(True, "should not run"))
                 self.registry._actions[action] = handler
                 result = self.registry.execute(action, {})
                 self.assertFalse(result.ok)
-                self.assertIn("disabled by local ORDAX policy", result.summary)
+                self.assertIn("active Account device grant", result.summary)
                 handler.assert_not_called()
 
-    def test_disable_and_reenable_take_effect_without_restarting_runtime(self):
+    def test_local_policy_changes_never_grant_or_revoke_account_activation(self):
         handler = Mock(return_value=ActionResult(True, "observed"))
         self.registry._actions["computer.screen_info"] = handler
-        self.policy(True)
-        self.assertTrue(self.registry.execute("computer.screen_info", {}).ok)
-        self.policy(False)
-        self.assertFalse(self.registry.execute("computer.screen_info", {}).ok)
-        self.policy(True)
-        self.assertTrue(self.registry.execute("computer.screen_info", {}).ok)
-        self.assertEqual(handler.call_count, 2)
+        for enabled in (True, False, True):
+            self.policy(enabled)
+            result = self.registry.execute("computer.screen_info", {})
+            self.assertFalse(result.ok)
+            self.assertIn("active Account device grant", result.summary)
+        handler.assert_not_called()
 
     def test_environment_disable_overrides_saved_full_access(self):
         self.policy(True)
