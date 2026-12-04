@@ -149,6 +149,11 @@ PRODUCT_MCP_TOOLS: tuple[ProductMcpToolSpec, ...] = (
     ProductMcpToolSpec(name="computer_directory_create", action="computer.directory_create", effect="write", description="Create a directory within the local computer-access policy."),
     ProductMcpToolSpec(name="computer_path_move", action="computer.path_move", effect="write", description="Move or rename an allowed computer path."),
     ProductMcpToolSpec(name="computer_path_remove", action="computer.path_remove", effect="write", description="Remove an allowed computer path; recursive directory removal requires explicit recursive=true."),
+    ProductMcpToolSpec(name="computer_transfer_begin", action="computer.transfer_begin", effect="write", description="Begin a bounded, SHA-256-verified device file transfer with create or compare-and-swap semantics."),
+    ProductMcpToolSpec(name="computer_transfer_status", action="computer.transfer_status", description="Read progress for one device file transfer by its exact transfer id."),
+    ProductMcpToolSpec(name="computer_transfer_chunk", action="computer.transfer_chunk", effect="write", description="Send one bounded UTF-8 or base64 chunk at the exact expected byte offset."),
+    ProductMcpToolSpec(name="computer_transfer_commit", action="computer.transfer_commit", effect="write", description="Atomically commit a complete device file transfer after size and SHA-256 verification."),
+    ProductMcpToolSpec(name="computer_transfer_abort", action="computer.transfer_abort", effect="write", description="Abort an uncommitted device file transfer without modifying the destination."),
     ProductMcpToolSpec(
         name="repository_catalog",
         action="workspace.repository_catalog",
