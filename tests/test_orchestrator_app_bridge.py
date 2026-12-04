@@ -59,6 +59,7 @@ class OrchestratorHostTests(unittest.TestCase):
         lock = json.loads((root / "contracts/forge-app.lock.json").read_text())
         self.assertEqual(lock["repository"], "ordaxsystems/forge")
         self.assertEqual(lock["sourcePath"], "apps/forge/product/src/forge-contract.mjs")
+        self.assertEqual(lock["authority"], "none")
         self.assertRegex(lock["sourceCommit"], r"^[0-9a-f]{40}$")
         self.assertRegex(lock["sourceBlob"], r"^[0-9a-f]{40}$")
         self.assertEqual(lock["projectionSha256"], CONTRACT_SHA256)
