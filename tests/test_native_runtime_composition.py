@@ -650,10 +650,9 @@ class NativeRuntimeCompositionTests(unittest.TestCase):
                     )
                     server.return_value.shutdown.assert_called_once_with()
                 self.assertEqual(len(results), 1)
-                self.assertEqual(results[0].ok, enabled, results[0].summary)
-                self.assertEqual(path.exists(), enabled)
-                if enabled:
-                    self.assertEqual(path.read_text(), "native runtime integration\n")
+                self.assertFalse(results[0].ok, results[0].summary)
+                self.assertFalse(path.exists(),
+                                 "legacy native job loop has no Account grant provenance");
                 self.assertEqual(plane.heartbeat.call_args.kwargs["status"], "offline")
                 plane.close.assert_called_once_with()
                 self.assertFalse(COMPUTER_GRAPHICAL_ACTIONS.intersection(plane.heartbeat.call_args.args[0]))
