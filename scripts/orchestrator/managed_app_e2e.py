@@ -54,12 +54,30 @@ def run():
                 status = session.read('status')
                 projects = session.read('projects_list')
                 phase = 'managed_status_assertions'
+                project_rows = projects.get('projects') if type(projects) is dict else None
+                status_scope = status.get('projectScope') if type(status) is dict else None
+                listed_scope = projects.get('projectScope') if type(projects) is dict else None
+                project = project_rows[0] if isinstance(project_rows, list) and len(project_rows) == 1 else None
+                project_id = project.get('id') if type(project) is dict else None
+                work_state = session.read('work_list', {'projectId': project_id}) if project_id else {}
                 if (status['autonomousExecution'] is not False
                         or status.get('analysisAvailable') is not False
                         or status.get('analysisMode') != 'gpt_via_forge_mcp'
                         or status.get('engine') != 'passive-app'
                         or 'coordinatorAvailable' in status
-                        or projects['projects'] != []):
+                        or not isinstance(project, dict)
+                        or project.get('name') != 'OrdaX OS'
+                        or not isinstance(status_scope, dict)
+                        or status_scope.get('mode') != 'dedicated'
+                        or status_scope.get('schema') != 'ordax.forge.dedicated-project/1'
+                        or status_scope.get('projectId') != project_id
+                        or status_scope.get('name') != 'OrdaX OS'
+                        or status_scope.get('editionId') != 'ordax'
+                        or status_scope.get('primaryRepository') != 'ordaxsystems/ordax-os'
+                        or not isinstance(listed_scope, dict)
+                        or listed_scope.get('projectId') != project_id
+                        or listed_scope.get('mode') != 'dedicated'
+                        or work_state.get('works') != []):
                     raise RuntimeError('managed_fixture_state_mismatch')
                 phase = 'managed_lease_renewal'
                 original_pid, original_session = session.pid, session._client._session_id
@@ -69,7 +87,8 @@ def run():
                 if (renewed_until <= int(time.time()*1000) or session.pid != original_pid
                         or session._client._session_id != original_session
                         or bytes(session._client._key) == old_key
-                        or session.read('projects_list')['projects'] != []):
+                        or session.read('projects_list').get('projectScope', {}).get('projectId') != project_id
+                        or session.read('work_list', {'projectId': project_id}).get('works') != []):
                     raise RuntimeError('managed_fixture_renewal_mismatch')
                 phase = 'managed_session_close'
                 session.close()
