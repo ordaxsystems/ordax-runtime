@@ -261,7 +261,7 @@ PRODUCT_READ_ONLY_ACTIONS: dict[str, ProductActionSpec] = {
     "computer.screenshot": ProductActionSpec(
         name="computer.screenshot",
         local_action="computer.screenshot",
-        allowed_fields=frozenset({"mode", "include_preview"}),
+        allowed_fields=frozenset({"mode", "include_preview", "handle", "expected_pid"}),
         project_required=False,
     ),
     "computer.screen_info": ProductActionSpec(
@@ -518,7 +518,7 @@ PRODUCT_TYPED_ACTIONS: dict[str, ProductActionSpec] = {
     "computer.type": ProductActionSpec(
         "computer.type",
         "computer.type",
-        frozenset({"text"}),
+        frozenset({"text", "handle", "expected_pid", "mode"}),
         project_required=False,
         effect="write",
     ),

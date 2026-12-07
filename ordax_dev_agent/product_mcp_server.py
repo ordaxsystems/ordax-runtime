@@ -150,12 +150,19 @@ def computer_screenshot(
     mode: str = "desktop",
     space_id: str | None = None,
     include_preview: bool = False,
+    handle: str | None = None,
+    expected_pid: int | None = None,
 ) -> dict[str, Any]:
+    arguments: dict[str, Any] = {"mode": mode, "include_preview": include_preview}
+    if handle is not None:
+        arguments["handle"] = handle
+    if expected_pid is not None:
+        arguments["expected_pid"] = expected_pid
     return _invoke(
         device_id=device_id,
         action="computer.screenshot",
         space_id=space_id,
-        arguments={"mode": mode, "include_preview": include_preview},
+        arguments=arguments,
     )
 
 
@@ -349,12 +356,23 @@ def computer_type(
     device_id: str,
     text: str,
     space_id: str | None = None,
+    handle: str | None = None,
+    expected_pid: int | None = None,
+    mode: str = "background",
 ) -> dict[str, Any]:
+    # Targeted background input only; no global SendInput fallback.
+    # handle/expected_pid identify the exact top-level window; without them
+    # the device action fails closed with background_target_handle_required.
+    arguments: dict[str, Any] = {"text": text, "mode": mode}
+    if handle is not None:
+        arguments["handle"] = handle
+    if expected_pid is not None:
+        arguments["expected_pid"] = expected_pid
     return _invoke(
         device_id=device_id,
         action="computer.type",
         space_id=space_id,
-        arguments={"text": text},
+        arguments=arguments,
     )
 
 

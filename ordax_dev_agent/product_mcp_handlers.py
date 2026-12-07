@@ -803,8 +803,13 @@ def computer_active_window(device_id: str, project: str, space_id: str | None = 
     return _invoke(device_id=device_id, action="computer.active_window", project=project, space_id=space_id, arguments={"project": project})
 
 
-def computer_screenshot(device_id: str, project: str, mode: str = "desktop", space_id: str | None = None, include_preview: bool = False) -> dict[str, Any]:
-    return _invoke(device_id=device_id, action="computer.screenshot", project=project, space_id=space_id, arguments={"project": project, "mode": mode, "include_preview": include_preview})
+def computer_screenshot(device_id: str, project: str, mode: str = "desktop", space_id: str | None = None, include_preview: bool = False, handle: str | None = None, expected_pid: int | None = None) -> dict[str, Any]:
+    arguments: dict[str, Any] = {"project": project, "mode": mode, "include_preview": include_preview}
+    if handle is not None:
+        arguments["handle"] = handle
+    if expected_pid is not None:
+        arguments["expected_pid"] = expected_pid
+    return _invoke(device_id=device_id, action="computer.screenshot", project=project, space_id=space_id, arguments=arguments)
 
 
 def computer_screen_info(device_id: str, project: str, space_id: str | None = None) -> dict[str, Any]:
@@ -882,8 +887,14 @@ def computer_scroll(device_id: str, project: str, amount: int, horizontal: bool 
     return _invoke(device_id=device_id, action="computer.scroll", project=project, space_id=space_id, arguments={"project": project, "amount": amount, "horizontal": horizontal})
 
 
-def computer_type(device_id: str, project: str, text: str, space_id: str | None = None) -> dict[str, Any]:
-    return _invoke(device_id=device_id, action="computer.type", project=project, space_id=space_id, arguments={"project": project, "text": text})
+def computer_type(device_id: str, project: str, text: str, space_id: str | None = None, handle: str | None = None, expected_pid: int | None = None, mode: str = "background") -> dict[str, Any]:
+    # Targeted background input only; no global SendInput fallback.
+    arguments: dict[str, Any] = {"project": project, "text": text, "mode": mode}
+    if handle is not None:
+        arguments["handle"] = handle
+    if expected_pid is not None:
+        arguments["expected_pid"] = expected_pid
+    return _invoke(device_id=device_id, action="computer.type", project=project, space_id=space_id, arguments=arguments)
 
 
 def computer_hotkey(device_id: str, project: str, keys: list[str], space_id: str | None = None) -> dict[str, Any]:
