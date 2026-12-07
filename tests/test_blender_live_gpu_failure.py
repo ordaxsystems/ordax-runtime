@@ -149,7 +149,7 @@ class BlenderLiveGpuFailureTests(unittest.TestCase):
                 patch("ordax_dev_agent.blender_live_bridge.subprocess.Popen",
                       side_effect=[first, fallback]) as spawn,
                 patch("ordax_dev_agent.blender_live_bridge._verified_software_vulkan_icd",
-                      side_effect=[None, cpu_icd]) as driver,
+                      side_effect=[cpu_icd]) as driver,
                 patch("ordax_dev_agent.blender_live_bridge._windows_blender_graphics_error_for_pid",
                       return_value=graphics_modal) as graphics_probe,
             ):
@@ -161,9 +161,10 @@ class BlenderLiveGpuFailureTests(unittest.TestCase):
             first.terminate.assert_called_once()
             first.wait.assert_called_once_with(timeout=2.0)
             fallback.terminate.assert_not_called()
-            self.assertEqual(driver.call_count, 2)
+            # Native first: the verified driver is consulted only once,
+            # after the native launch reports the unsupported-graphics modal.
+            self.assertEqual(driver.call_count, 1)
             self.assertEqual(driver.call_args_list[0].args, (base / "state",))
-            self.assertEqual(driver.call_args_list[1].args, (base / "state",))
             graphics_probe.assert_called_once_with(1048)
             self.assertEqual(spawn.call_count, 2)
             native_args, native_kwargs = spawn.call_args_list[0]
@@ -254,7 +255,11 @@ class BlenderLiveGpuFailureTests(unittest.TestCase):
             process.wait.assert_called_once_with(timeout=2.0)
             process.kill.assert_not_called()
 
-    def test_explicitly_provisioned_verified_driver_is_selected_on_first_launch(self):
+    def test_native_gpu_is_preferred_even_with_verified_software_driver_available(self):
+        # Native first is the fast path: a verified software driver sitting
+        # in state must not slow down machines with a working GPU. The
+        # driver is consulted only after the native launch reports the exact
+        # unsupported-graphics modal (covered by the fallback test above).
         with tempfile.TemporaryDirectory() as folder:
             base = Path(folder)
             project = Project(slug="gpu_smoke", root=base, apps=("blender",))
@@ -283,14 +288,13 @@ class BlenderLiveGpuFailureTests(unittest.TestCase):
                 result = bridge.start(wait_seconds=45)
             self.assertTrue(result.ok, result.summary)
             self.assertEqual(result.data["pid"], 3056)
-            self.assertEqual(result.data["graphics_backend"], "vulkan-software")
-            driver.assert_called_once_with(base / "state")
+            self.assertEqual(result.data["graphics_backend"], "native-default")
+            driver.assert_not_called()
             spawn.assert_called_once()
             argv, kwargs = spawn.call_args
-            self.assertEqual(argv[0][3:5], ["--gpu-backend", "vulkan"])
-            self.assertEqual(kwargs["env"]["VK_DRIVER_FILES"], str(icd))
-            self.assertEqual(kwargs["env"]["VK_ICD_FILENAMES"], str(icd))
-            self.assertEqual(kwargs["env"]["OIDN_DEVICE_SYCL"], "0")
+            self.assertNotIn("--gpu-backend", argv[0])
+            self.assertNotIn("VK_DRIVER_FILES", kwargs["env"])
+            self.assertNotIn("VK_ICD_FILENAMES", kwargs["env"])
             self.assertEqual(kwargs["env"]["BLENDER_USER_CONFIG"], str(bridge.user_config_root))
             self.assertEqual(kwargs["env"]["BLENDER_USER_SCRIPTS"], str(bridge.user_scripts_root))
             gpu_probe.assert_not_called()

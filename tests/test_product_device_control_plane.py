@@ -668,12 +668,102 @@ class ProductDeviceControlPlaneTests(unittest.TestCase):
             self.assertFalse(plane.is_paired)
             plane.http.close()
 
-    def test_artifacts_never_fall_back_to_legacy_authority(self):
+    def test_upload_artifact_registers_local_artifact_without_network(self):
+        seen = []
+
+        def handler(request):
+            seen.append(request.url.path)
+            return httpx.Response(200, json={"ok": True})
+
         with tempfile.TemporaryDirectory() as raw_dir:
-            plane = self.plane(Path(raw_dir), lambda _: httpx.Response(200, json={"ok": True}))
-            with self.assertRaisesRegex(RuntimeError, "refusing legacy D1 artifact fallback"):
-                plane.upload_artifact(None)
+            root = Path(raw_dir)
+            source = root / "blender-startup.log"
+            # Binary write: text mode would translate "\n" to "\r\n" on
+            # Windows and change both the size and the hash under test.
+            source.write_bytes(b"companion ready\n")
+            plane = self.plane(root, handler)
+            from ordax_dev_agent.models import AgentJob
+
+            job = AgentJob(id="job-1", action="blender.live_start")
+            result = plane.upload_artifact(job, source, kind="unity-log")
+            self.assertEqual(result["delivery"], "local-only")
+            self.assertEqual(result["kind"], "unity-log")
+            self.assertEqual(result["size_bytes"], source.stat().st_size)
+            self.assertEqual(
+                result["sha256"],
+                hashlib.sha256(b"companion ready\n").hexdigest(),
+            )
+            self.assertEqual(result["job_id"], "job-1")
+            self.assertEqual(result["action"], "blender.live_start")
+            self.assertEqual(
+                Path(result["path"]).parent,
+                (root / "state" / "artifacts" / "_device_blender").resolve(),
+            )
+            self.assertTrue(Path(result["path"]).is_file())
+            self.assertEqual(seen, [])
             plane.http.close()
+
+    def test_upload_artifact_keeps_files_already_under_managed_root(self):
+        with tempfile.TemporaryDirectory() as raw_dir:
+            root = Path(raw_dir)
+            managed = root / "state" / "artifacts" / "_device_blender"
+            managed.mkdir(parents=True)
+            source = managed / "render.png"
+            source.write_bytes(b"\x89PNG\r\n\x1a\n")
+            plane = self.plane(root, lambda _: httpx.Response(200, json={"ok": True}))
+            from ordax_dev_agent.models import AgentJob
+
+            job = AgentJob(id="job-2", action="blender.live_start")
+            result = plane.upload_artifact(job, source, kind="image")
+            self.assertEqual(Path(result["path"]), source.resolve())
+            self.assertEqual(result["delivery"], "local-only")
+            self.assertEqual(
+                result["sha256"],
+                hashlib.sha256(b"\x89PNG\r\n\x1a\n").hexdigest(),
+            )
+            self.assertEqual(sorted(p.name for p in managed.iterdir()), ["render.png"])
+            plane.http.close()
+
+    def test_upload_artifact_rejects_unsafe_inputs(self):
+        with tempfile.TemporaryDirectory() as raw_dir:
+            root = Path(raw_dir)
+            plane = self.plane(root, lambda _: httpx.Response(200, json={"ok": True}))
+            with self.assertRaises(ValueError):
+                plane.upload_artifact(None, root / "missing.log", kind="log")
+            target = root / "real.log"
+            target.write_text("ok", encoding="utf-8")
+            link = root / "link.log"
+            try:
+                link.symlink_to(target)
+            except OSError:
+                # Windows without Developer Mode / SeCreateSymbolicLinkPrivilege
+                # cannot create symlinks at all; the rejection itself is
+                # covered on platforms that can create them.
+                link = None
+            if link is not None:
+                with self.assertRaises(ValueError):
+                    plane.upload_artifact(None, link, kind="log")
+            with self.assertRaises(ValueError):
+                plane.upload_artifact(None, target, kind="log", metadata={"bad": object()})
+            with self.assertRaises(ValueError):
+                plane.upload_artifact(
+                    None, target, kind="log",
+                    metadata={f"key{i}": i for i in range(17)},
+                )
+            result = plane.upload_artifact(None, target, kind="weird kind!")
+            self.assertEqual(result["kind"], "artifact")
+            self.assertEqual(
+                Path(result["path"]).parent,
+                (root / "state" / "artifacts" / "device").resolve(),
+            )
+            plane.http.close()
+
+    def test_artifact_upload_has_no_legacy_fallback_path(self):
+        source = Path(__file__).resolve().parents[1] / "ordax_dev_agent" / "product_device_control_plane.py"
+        text = source.read_text(encoding="utf-8")
+        self.assertNotIn("Canonical Product artifact transport is not enabled", text)
+        self.assertNotIn("refusing legacy D1 artifact fallback", text)
+        self.assertNotIn("legacy D1 artifact", text)
 
     def test_runtime_transport_has_no_websocket_or_legacy_operator_dependency(self):
         source = Path(__file__).resolve().parents[1] / "ordax_dev_agent" / "product_device_control_plane.py"
