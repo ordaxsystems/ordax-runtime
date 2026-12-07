@@ -1030,6 +1030,18 @@ def computer_processes(
     )
 
 
+def computer_system_metrics(
+    device_id: str,
+    space_id: str | None = None,
+) -> dict[str, Any]:
+    return _invoke(
+        device_id=device_id,
+        action="computer.system_metrics",
+        space_id=space_id,
+        arguments={},
+    )
+
+
 def computer_terminate_process(
     device_id: str,
     pid: int,

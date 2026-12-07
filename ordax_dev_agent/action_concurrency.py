@@ -53,6 +53,7 @@ _DEVICE_OBSERVATION_ACTIONS = frozenset({
     "computer.screen_info",
     "computer.screenshot",
     "computer.search",
+    "computer.system_metrics",
     "computer.windows",
 })
 

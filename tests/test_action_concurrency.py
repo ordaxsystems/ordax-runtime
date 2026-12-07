@@ -86,6 +86,7 @@ class ActionConcurrencyTests(unittest.TestCase):
                 ("computer.process_list", {}),
                 ("computer.directory_list", {"path": str(self.state)}),
                 ("computer.screen_info", {}),
+                ("computer.system_metrics", {}),
             ):
                 observation = second.try_acquire(
                     action, payload, project_resolver=self.project,

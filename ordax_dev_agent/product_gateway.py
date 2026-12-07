@@ -312,6 +312,12 @@ PRODUCT_READ_ONLY_ACTIONS: dict[str, ProductActionSpec] = {
         allowed_fields=frozenset({"query", "max_items", "include_metrics"}),
         project_required=False,
     ),
+    "computer.system_metrics": ProductActionSpec(
+        name="computer.system_metrics",
+        local_action="computer.system_metrics",
+        allowed_fields=frozenset(),
+        project_required=False,
+    ),
     "computer.process_status": ProductActionSpec("computer.process_status", "computer.process_status", frozenset({"process_id"}), project_required=False),
     "computer.process_list": ProductActionSpec("computer.process_list", "computer.process_list", frozenset(), project_required=False),
     "computer.process_logs": ProductActionSpec("computer.process_logs", "computer.process_logs", frozenset({"process_id", "max_bytes", "offset"}), project_required=False),
@@ -994,6 +1000,31 @@ def _sanitize_product_result(
                 for item in processes
                 if isinstance(item, dict)
             ]
+    elif action == "computer.system_metrics":
+        # Bounded numeric telemetry only: volume labels and byte counts.
+        # No process list, command line, path, or host detail crosses.
+        disks = data.get("disks")
+        if isinstance(disks, list):
+            data["disks"] = [
+                {
+                    key: item[key]
+                    for key in ("volume", "total_bytes", "free_bytes", "used_bytes", "used_percent")
+                    if key in item
+                }
+                for item in disks
+                if isinstance(item, dict)
+            ][:32]
+        else:
+            data["disks"] = []
+        data = {
+            key: data[key]
+            for key in (
+                "cpu_percent", "cpu_percent_window_seconds", "cpu_count",
+                "memory_total_bytes", "memory_available_bytes", "memory_used_bytes",
+                "memory_used_percent", "disks", "sampled_at_unix",
+            )
+            if key in data
+        }
     elif action == "computer.terminate_process":
         data.pop("command_line", None)
     elif action.startswith("blender."):

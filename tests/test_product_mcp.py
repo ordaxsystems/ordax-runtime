@@ -64,6 +64,7 @@ class _Executor:
             "computer.text_read",
             "computer.search",
             "computer.processes",
+            "computer.system_metrics",
             "computer.terminate_process",
             "computer.text_write",
             "computer.text_patch",
@@ -191,6 +192,7 @@ class ProductMcpFacadeTests(unittest.TestCase):
                 "computer_text_read",
                 "computer_search",
                 "computer_processes",
+                "computer_system_metrics",
                 "computer_terminate_process",
                 "computer_text_write",
                 "computer_text_patch",
@@ -242,6 +244,7 @@ class ProductMcpFacadeTests(unittest.TestCase):
         self.assertEqual(effects["computer_text_read"], "read")
         self.assertEqual(effects["computer_search"], "read")
         self.assertEqual(effects["computer_processes"], "read")
+        self.assertEqual(effects["computer_system_metrics"], "read")
         self.assertEqual(effects["computer_terminate_process"], "write")
         self.assertEqual(effects["computer_text_write"], "write")
         self.assertEqual(effects["computer_path_remove"], "write")

@@ -390,6 +390,15 @@ class ProductMcpServerTests(unittest.TestCase):
             },
             terminate_call[2]["arguments"],
         )
+        FakeClient.instances.clear()
+        metrics = server.computer_system_metrics("dev-1", "space-1")
+        self.assertEqual(metrics["status"], "succeeded")
+        metrics_call = next(
+            call for instance in FakeClient.instances for call in instance.calls
+            if call[0] == "submit" and call[2]["action"] == "computer.system_metrics"
+        )
+        self.assertIsNone(metrics_call[2]["project"])
+        self.assertEqual({}, metrics_call[2]["arguments"])
 
     def test_typed_mutations_are_exposed_but_generic_execution_is_not(self):
         for name in (
@@ -449,6 +458,7 @@ class ProductMcpServerTests(unittest.TestCase):
             "computer_hotkey",
             "computer_access_status",
             "computer_processes",
+            "computer_system_metrics",
             "computer_terminate_process",
             "computer_file_stat",
             "computer_directory_list",
