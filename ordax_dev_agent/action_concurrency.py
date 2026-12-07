@@ -60,6 +60,7 @@ _DEVICE_OBSERVATION_ACTIONS = frozenset({
 _DEVICE_FILE_ACTION_FIELDS = {
     "computer.file_stat": ("path",),
     "computer.text_read": ("path",),
+    "computer.text_read_batch": ("paths",),
     "computer.text_write": ("path",),
     "computer.text_patch": ("path",),
     "computer.directory_create": ("path",),

@@ -13,6 +13,7 @@ from ordax_dev_agent.product_action_scope import (
     DEVICE_BLENDER_ACTIONS,
     USB_MEDIA_DEVICE_ACTIONS,
 )
+from ordax_dev_agent.product_gateway import PRODUCT_ACTIONS
 from ordax_dev_agent.product_mcp import PRODUCT_MCP_TOOLS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,6 +26,42 @@ class ProductActionScopeParityTests(unittest.TestCase):
             tool.action for tool in PRODUCT_MCP_TOOLS if tool.action.startswith("computer.")
         }
         self.assertEqual(computer_actions, set(COMPUTER_DEVICE_ACTIONS))
+
+    def test_product_mcp_specs_match_gateway_actions_with_documented_exceptions(self) -> None:
+        spec_actions = {tool.action for tool in PRODUCT_MCP_TOOLS}
+        gateway_actions = set(PRODUCT_ACTIONS)
+        self.assertEqual(spec_actions - gateway_actions, set())
+        # Gateway actions without a local spec are served on the gateway under
+        # a different tool name (or a dedicated path) and are intentionally
+        # not part of the local MCP server surface. Any addition here is a
+        # surface decision, not drift.
+        self.assertEqual(
+            gateway_actions - spec_actions,
+            {
+                # Gateway tool artifact_local_service_preview (project-scoped).
+                "artifact.local_service_preview",
+                # Gateway tool forge_status (Forge app-owned service).
+                "forge.app_read",
+                # Gateway tool ordax_intelligence_respond (Native Aura bridge).
+                "ordax.intelligence.respond",
+                # Device-scoped Blender execution entries (DEVICE_BLENDER_SPECS):
+                # the local MCP server exposes Blender only through the
+                # project-scoped blender.live_* tools; these entries are the
+                # execution side for the device-blender-control grant profile.
+                *DEVICE_BLENDER_ACTIONS,
+            },
+        )
+        # The device Blender entries are exactly the project-scoped live
+        # Blender specs with the project binding removed: one entry per live
+        # spec, same operation, no local tool of their own.
+        self.assertEqual(
+            DEVICE_BLENDER_ACTIONS,
+            {
+                "computer.blender_" + action.removeprefix("blender.live_")
+                for action in spec_actions
+                if action.startswith("blender.live_")
+            },
+        )
 
     def test_device_scope_does_not_absorb_other_execution_authority(self) -> None:
         self.assertNotIn("terminal.exec", DEVICE_SCOPED_ACTIONS)

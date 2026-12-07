@@ -647,6 +647,7 @@ class ComputerFilesystemActions:
             "computer.terminate_process",
             "computer.text_patch",
             "computer.text_read",
+            "computer.text_read_batch",
             "computer.text_write",
             "computer.transfer_abort",
             "computer.transfer_begin",
@@ -888,6 +889,46 @@ class ComputerFilesystemActions:
                 **format_details,
             },
         )
+
+    def computer_text_read_batch(self, payload: dict[str, Any]) -> ActionResult:
+        paths = payload.get("paths")
+        if not isinstance(paths, list) or not paths or len(paths) > 16:
+            return ActionResult(False, "paths must be a non-empty list with at most 16 entries")
+        try:
+            max_total_bytes = int(payload.get("max_total_bytes", 393216))
+        except (TypeError, ValueError):
+            return ActionResult(False, "max_total_bytes must be an integer")
+        if not 65536 <= max_total_bytes <= 786432:
+            return ActionResult(False, "max_total_bytes must be between 65536 and 786432")
+
+        files: list[dict[str, Any]] = []
+        errors: list[dict[str, str]] = []
+        total_bytes = 0
+        for raw in paths:
+            if not isinstance(raw, str) or not raw.strip():
+                errors.append({"path": str(raw), "error": "path must be a non-empty string"})
+                continue
+            try:
+                result = self.computer_text_read({"path": raw})
+            except Exception as error:  # one bad path never kills the batch
+                errors.append({"path": raw, "error": str(error)})
+                continue
+            if not result.ok:
+                errors.append({"path": raw, "error": result.summary})
+                continue
+            size = int(result.data.get("size_bytes") or 0)
+            if total_bytes + size > max_total_bytes:
+                errors.append({"path": raw, "error": "batch context byte limit reached"})
+                break
+            files.append(result.data)
+            total_bytes += size
+        return ActionResult(True, "computer text batch ready", {
+            "file_count": len(files),
+            "total_bytes": total_bytes,
+            "max_total_bytes": max_total_bytes,
+            "files": files,
+            "errors": errors,
+        })
 
     def computer_text_write(self, payload: dict[str, Any]) -> ActionResult:
         path, _ = self._computer_path(payload.get("path"), must_exist=False, mutating=True)

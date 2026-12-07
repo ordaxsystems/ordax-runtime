@@ -62,6 +62,12 @@ class _Executor:
             "computer.file_stat",
             "computer.directory_list",
             "computer.text_read",
+            "computer.text_read_batch",
+            "computer.transfer_begin",
+            "computer.transfer_chunk",
+            "computer.transfer_status",
+            "computer.transfer_commit",
+            "computer.transfer_abort",
             "computer.search",
             "computer.processes",
             "computer.system_metrics",
@@ -190,6 +196,12 @@ class ProductMcpFacadeTests(unittest.TestCase):
                 "computer_file_stat",
                 "computer_directory_list",
                 "computer_text_read",
+                "computer_text_read_batch",
+                "computer_transfer_begin",
+                "computer_transfer_chunk",
+                "computer_transfer_status",
+                "computer_transfer_commit",
+                "computer_transfer_abort",
                 "computer_search",
                 "computer_processes",
                 "computer_system_metrics",
@@ -242,6 +254,12 @@ class ProductMcpFacadeTests(unittest.TestCase):
         self.assertEqual(effects["computer_launch_app"], "write")
         self.assertEqual(effects["computer_access_status"], "read")
         self.assertEqual(effects["computer_text_read"], "read")
+        self.assertEqual(effects["computer_text_read_batch"], "read")
+        self.assertEqual(effects["computer_transfer_begin"], "write")
+        self.assertEqual(effects["computer_transfer_chunk"], "write")
+        self.assertEqual(effects["computer_transfer_status"], "read")
+        self.assertEqual(effects["computer_transfer_commit"], "write")
+        self.assertEqual(effects["computer_transfer_abort"], "write")
         self.assertEqual(effects["computer_search"], "read")
         self.assertEqual(effects["computer_processes"], "read")
         self.assertEqual(effects["computer_system_metrics"], "read")
