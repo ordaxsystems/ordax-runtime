@@ -4,9 +4,11 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import re
 import time
 import uuid
+from pathlib import Path
 from typing import Any, Callable
 
 import httpx
@@ -48,6 +50,21 @@ _PROJECT_BINDING_CONFIRM_ERRORS = frozenset({
     "project_device_binding_conflict",
 })
 _LOCAL_PROJECT_REF = re.compile(r"^project-[1-9][0-9]*$")
+# Canonical device-local artifact transport. Artifact bytes never leave the
+# device: the Control Plane only ever sees job results, and an MCP client
+# downloads artifact bytes later through the existing chunked
+# `artifact.read_chunk` device job over this same PostgreSQL transport.
+# Uploading therefore means validating the finished file, recording its
+# SHA-256/size/kind, and staging it under the project's managed artifact
+# root (`state_dir/artifacts/<slug>/`) where `artifacts_list` and
+# `artifact_read_chunk` already serve it. There is no D1, R2, operator or
+# any other network upload path, by design.
+_ARTIFACT_KIND_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+_ARTIFACT_SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+_ARTIFACT_BASENAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
+_ARTIFACT_SUFFIX_RE = re.compile(r"^\.[A-Za-z0-9]{1,16}$")
+_ARTIFACT_MAX_BYTES = 1024 * 1024 * 1024
+_ARTIFACT_COPY_CHUNK_BYTES = 1024 * 1024
 
 
 def _canonical_uuid(value: object) -> bool:
@@ -852,11 +869,125 @@ class ProductDeviceControlPlane:
         self._terminal_outbox.acknowledge(outbox_path)
         self._jobs.pop(job.id, None)
 
-    def upload_artifact(self, *args, **kwargs):
-        del args, kwargs
-        raise RuntimeError(
-            "Canonical Product artifact transport is not enabled; refusing legacy D1 artifact fallback."
-        )
+    def upload_artifact(self, job, artifact_path, *, kind, metadata=None):
+        """Register one finished job artifact in the canonical device-local store.
+
+        The artifact bytes stay on this device. The returned record has
+        ``delivery: "local-only"``: the MCP caller reads the bytes later
+        through the existing chunked ``artifact.read_chunk`` device job, and
+        lists the staged file through ``artifacts_list``. Nothing here makes
+        an HTTP request, creates a grant, or moves bytes off the device.
+
+        Files already under a servable root (the project's managed artifact
+        root or its ``Artifacts`` workspace directory) are registered by
+        reference. Anything else is copied once into the managed root under
+        a content-addressed name, so the staged path can never escape it.
+        The file is hashed in a single streaming pass while copying (or
+        while reading, for references), so a 1 GiB artifact costs one read.
+        """
+        if not isinstance(kind, str) or _ARTIFACT_KIND_RE.fullmatch(kind) is None:
+            kind = "artifact"
+        if metadata is None:
+            metadata = {}
+        if not isinstance(metadata, dict) or len(metadata) > 16:
+            raise ValueError("artifact metadata must be an object with at most 16 entries")
+        for key, value in metadata.items():
+            if (
+                not isinstance(key, str) or not key or len(key) > 64
+                or not (
+                    value is None or isinstance(value, (str, int, float, bool))
+                )
+                or (isinstance(value, str) and len(value) > 512)
+            ):
+                raise ValueError("artifact metadata entries must be bounded scalars")
+        job_id = str(getattr(job, "id", "") or "")
+        action = str(getattr(job, "action", "") or "")
+        raw_slug = getattr(job, "project_slug", None)
+        if isinstance(raw_slug, str) and _ARTIFACT_SLUG_RE.fullmatch(raw_slug):
+            slug = raw_slug
+        elif action.startswith("blender."):
+            slug = "_device_blender"
+        else:
+            slug = "device"
+        source = Path(artifact_path) if not isinstance(artifact_path, Path) else artifact_path
+        if not str(source):
+            raise ValueError("artifact path is required")
+        # Check the unresolved path: resolve() follows symlinks, so a
+        # symlink to a servable file would otherwise pass as a regular
+        # file. A staged artifact is always a real file under the managed
+        # root, never a link out of it.
+        if source.is_symlink():
+            raise ValueError("artifact must be a regular file")
+        try:
+            resolved = source.resolve()
+        except (OSError, RuntimeError) as error:
+            raise ValueError("artifact path cannot be resolved") from error
+        if resolved.is_symlink() or not resolved.is_file():
+            raise ValueError("artifact must be a regular file")
+        size = resolved.stat().st_size
+        if size > _ARTIFACT_MAX_BYTES:
+            raise ValueError("artifact exceeds the 1 GiB canonical size bound")
+        managed_root = (self.config.state_dir.resolve() / "artifacts" / slug).resolve()
+        managed_root.mkdir(parents=True, exist_ok=True)
+        project_root = getattr(job, "project_root", None)
+        project_artifacts_root = None
+        if isinstance(project_root, str) and project_root:
+            try:
+                project_artifacts_root = (Path(project_root).resolve() / "Artifacts").resolve()
+            except (OSError, RuntimeError):
+                project_artifacts_root = None
+        servable_roots = [managed_root]
+        if project_artifacts_root is not None:
+            servable_roots.append(project_artifacts_root)
+        if any(resolved.is_relative_to(root) for root in servable_roots):
+            staged = resolved
+            digest = hashlib.sha256()
+            with resolved.open("rb") as handle:
+                while True:
+                    chunk = handle.read(_ARTIFACT_COPY_CHUNK_BYTES)
+                    if not chunk:
+                        break
+                    digest.update(chunk)
+        else:
+            digest = hashlib.sha256()
+            stem = _ARTIFACT_BASENAME_RE.sub("_", resolved.stem).strip("._")[:48] or "artifact"
+            suffix = resolved.suffix.lower()
+            if _ARTIFACT_SUFFIX_RE.fullmatch(suffix) is None:
+                suffix = ""
+            # Content-address the staged name so a repeated upload of the
+            # same bytes is idempotent and two different files cannot collide.
+            # Hash and copy in one streaming pass, then publish atomically.
+            temp = managed_root / f".{kind}_{stem}{suffix}.{uuid.uuid4().hex}.tmp"
+            try:
+                with resolved.open("rb") as source_handle, temp.open("wb") as target_handle:
+                    while True:
+                        chunk = source_handle.read(_ARTIFACT_COPY_CHUNK_BYTES)
+                        if not chunk:
+                            break
+                        digest.update(chunk)
+                        target_handle.write(chunk)
+                    target_handle.flush()
+                    os.fsync(target_handle.fileno())
+                staged = managed_root / f"{kind}_{digest.hexdigest()[:16]}_{stem}{suffix}"
+                os.replace(temp, staged)
+            except BaseException:
+                try:
+                    temp.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                raise
+        return {
+            "artifact_id": uuid.uuid4().hex,
+            "delivery": "local-only",
+            "kind": kind,
+            "path": str(staged),
+            "size_bytes": size,
+            "sha256": digest.hexdigest(),
+            "job_id": job_id,
+            "action": action,
+            "created_at_unix": int(time.time()),
+            "metadata": dict(metadata),
+        }
 
     def record_product_audit(self, event) -> None:
         del event

@@ -451,6 +451,11 @@ class BlenderLiveBridge:
             env = os.environ.copy()
             env["BLENDER_USER_CONFIG"] = str(self.user_config_root)
             env["BLENDER_USER_SCRIPTS"] = str(self.user_scripts_root)
+            # Blender buffers its stdout when redirected to the startup log.
+            # Without this, a companion that fails before its first heartbeat
+            # leaves an empty log and the failure is invisible until the
+            # whole deadline has burned. Unbuffered output costs nothing.
+            env["PYTHONUNBUFFERED"] = "1"
             if software_icd is not None:
                 # Only the Blender subprocess sees the software driver. Do
                 # not mutate the global Windows Vulkan ICD registration or
@@ -497,14 +502,16 @@ class BlenderLiveBridge:
             except (OSError, ValueError, subprocess.TimeoutExpired):
                 return False
 
-        # Provisioning the pinned, verified local driver is an explicit
-        # selection of software Vulkan for this Blender subprocess. Prefer it
-        # immediately: unsupported GPUs do not always create the modal
-        # window used by the native-start fallback (physical Windows E2E).
-        # With no verified driver, retain the unchanged native GPU path.
-        configured_software_icd = _verified_software_vulkan_icd(self.config.state_dir)
-        process = launch(configured_software_icd)
-        software_vulkan_attempted = configured_software_icd is not None
+        # Start on the native GPU first. It is the fast path on any machine
+        # with a working GPU: the visible companion reaches its heartbeat in
+        # seconds. Launching software Vulkan first stalls startup on those
+        # machines — the companion never reaches its heartbeat within the
+        # deadline — so the verified driver is consulted only after the
+        # native launch reports the exact unsupported-graphics modal, and
+        # the one process-scoped software fallback below still covers GPUs
+        # that cannot run Blender natively at all.
+        process = launch(None)
+        software_vulkan_attempted = False
         deadline = time.monotonic() + max(3.0, wait_seconds)
         next_graphics_probe = 0.0
         while time.monotonic() < deadline:
