@@ -59,6 +59,15 @@ _KEYEVENTF_KEYUP = 0x0002
 _WS_EX_TOOLWINDOW = 0x00000080
 _WS_EX_APPWINDOW = 0x00040000
 _GWL_EXSTYLE = -20
+# PrintWindow flag: ask the window to paint its full content into our DC,
+# instead of copying the already-composited screen (which would show whatever
+# window happens to be on top). GPU-accelerated content (Electron/Chromium)
+# may still come back black; that is a platform limit, not a silent failure
+# of this path — see _capture_window_image.
+_PW_RENDERFULLCONTENT = 0x00000002
+_SRCCOPY = 0x00CC0020
+_BI_RGB = 0
+_DIB_RGB_COLORS = 0
 
 _ULONG_PTR = ctypes.c_size_t
 
@@ -112,6 +121,26 @@ class _MSG(ctypes.Structure):
         ("pt", _POINT),
         ("lPrivate", wintypes.DWORD),
     ]
+
+
+class _BITMAPINFOHEADER(ctypes.Structure):
+    _fields_ = [
+        ("biSize", wintypes.DWORD),
+        ("biWidth", wintypes.LONG),
+        ("biHeight", wintypes.LONG),
+        ("biPlanes", wintypes.WORD),
+        ("biBitCount", wintypes.WORD),
+        ("biCompression", wintypes.DWORD),
+        ("biSizeImage", wintypes.DWORD),
+        ("biXPelsPerMeter", wintypes.LONG),
+        ("biYPelsPerMeter", wintypes.LONG),
+        ("biClrUsed", wintypes.DWORD),
+        ("biClrImportant", wintypes.DWORD),
+    ]
+
+
+class _BITMAPINFO(ctypes.Structure):
+    _fields_ = [("bmiHeader", _BITMAPINFOHEADER), ("bmiColors", wintypes.DWORD * 1)]
 
 
 _CRITICAL_PROCESS_NAMES = frozenset({
@@ -422,6 +451,106 @@ class ComputerControlActions:
         ComputerControlActions._windows_only()
         return ctypes.windll.user32
 
+    @staticmethod
+    def _gdi32():
+        ComputerControlActions._windows_only()
+        return ctypes.windll.gdi32
+
+    @staticmethod
+    def _window_pid(user32: Any, hwnd: int) -> int:
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        return int(pid.value)
+
+    def _capture_window_image(self, hwnd: int) -> tuple[Any, str]:
+        """Capture one window by handle, even when another window covers it.
+
+        Primary path is PrintWindow(PW_RENDERFULLCONTENT): the target window
+        paints itself into our memory DC, so pixels on top of it on the
+        composited screen never leak in. If the window refuses to paint
+        (PrintWindow returns FALSE), fall back to a plain GDI copy of the
+        window's own DC (GetDC/BitBlt) — documented, and still never a
+        composited-screen grab. Both paths failing is an explicit error, never
+        a black image passed off as a capture.
+
+        Known platform limits (not retried, not hidden): a minimized window
+        has no DWM composition surface and is rejected by the caller before
+        this runs; GPU-accelerated content (Electron/Chromium) may render
+        black via PrintWindow and must be validated live on the device.
+
+        Returns (PIL image, capture_method), capture_method in
+        {"printwindow", "gdi_bitblt"}. Windows only; raises ValueError off
+        Windows and RuntimeError on any capture failure.
+        """
+        from PIL import Image
+
+        user32 = self._user32()
+        gdi32 = self._gdi32()
+        rect = wintypes.RECT()
+        if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+            raise RuntimeError("window rect unavailable")
+        width = int(rect.right - rect.left)
+        height = int(rect.bottom - rect.top)
+        if width <= 0 or height <= 0:
+            raise RuntimeError("window has no visible area")
+        hdc_screen = None
+        hdc_mem = None
+        hbitmap = None
+        hdc_window = None
+        old_bitmap = None
+        try:
+            hdc_screen = user32.GetDC(None)
+            if not hdc_screen:
+                raise RuntimeError("screen device context unavailable")
+            hdc_mem = gdi32.CreateCompatibleDC(hdc_screen)
+            hbitmap = gdi32.CreateCompatibleBitmap(hdc_screen, width, height)
+            if not hdc_mem or not hbitmap:
+                raise RuntimeError("compatible device context unavailable")
+            old_bitmap = gdi32.SelectObject(hdc_mem, hbitmap)
+            if bool(user32.PrintWindow(hwnd, hdc_mem, _PW_RENDERFULLCONTENT)):
+                method = "printwindow"
+            else:
+                # Documented fallback: copy the window's own DC. This still
+                # reads the target window, never the composited screen.
+                hdc_window = user32.GetDC(hwnd)
+                if not hdc_window or not gdi32.BitBlt(
+                    hdc_mem, 0, 0, width, height, hdc_window, 0, 0, _SRCCOPY
+                ):
+                    raise RuntimeError(
+                        "window capture failed: PrintWindow and GDI fallback both failed"
+                    )
+                method = "gdi_bitblt"
+            header = _BITMAPINFOHEADER()
+            header.biSize = ctypes.sizeof(_BITMAPINFOHEADER)
+            header.biWidth = width
+            header.biHeight = -height  # top-down DIB, no vertical flip
+            header.biPlanes = 1
+            header.biBitCount = 32
+            header.biCompression = _BI_RGB
+            info = _BITMAPINFO()
+            info.bmiHeader = header
+            pixels = ctypes.create_string_buffer(width * height * 4)
+            lines = int(gdi32.GetDIBits(
+                hdc_mem, hbitmap, 0, height, pixels, ctypes.byref(info), _DIB_RGB_COLORS
+            ))
+            if lines != height:
+                raise RuntimeError("window pixel read failed")
+            return (
+                Image.frombytes("RGB", (width, height), bytes(pixels), "raw", "BGRX"),
+                method,
+            )
+        finally:
+            if old_bitmap is not None and hdc_mem:
+                gdi32.SelectObject(hdc_mem, old_bitmap)
+            if hbitmap:
+                gdi32.DeleteObject(hbitmap)
+            if hdc_mem:
+                gdi32.DeleteDC(hdc_mem)
+            if hdc_window:
+                user32.ReleaseDC(hwnd, hdc_window)
+            if hdc_screen:
+                user32.ReleaseDC(None, hdc_screen)
+
     def _computer_artifact_path(self) -> Path:
         root = (self.config.state_dir / "artifacts" / "computer").resolve()
         root.mkdir(parents=True, exist_ok=True)
@@ -529,23 +658,95 @@ class ComputerControlActions:
         return ActionResult(True, "foreground window ready", info)
 
     def computer_screenshot(self, payload: dict[str, Any]) -> ActionResult:
+        """Capture the desktop, the foreground window, or one window by handle.
+
+        mode="window" never photographs the composited screen: it captures
+        the target HWND via PrintWindow (GDI fallback documented in
+        _capture_window_image), so a window covered by another app is still
+        captured. A minimized window has no DWM composition surface and is
+        rejected with window_minimized_not_capturable — never a silent black
+        image. desktop/active_window behaviour is unchanged.
+        """
         try:
             self._windows_only()
         except ValueError as error:
             return ActionResult(False, str(error))
         mode = str(payload.get("mode") or "desktop").strip().lower()
-        if mode not in {"desktop", "active_window"}:
-            return ActionResult(False, "mode must be desktop or active_window")
+        if mode not in {"desktop", "active_window", "window"}:
+            return ActionResult(False, "mode must be desktop, active_window or window")
         include_preview = payload.get("include_preview", False)
         if type(include_preview) is not bool:
             return ActionResult(False, "include_preview must be boolean")
         target = self._computer_artifact_path()
+        window_handle: str | None = None
+        window_pid: int | None = None
+        capture_method: str | None = None
         try:
             # Windows-only capture dependency. The OrdaX OS Native Product
             # Runtime must import the canonical action registry without PIL.
             from PIL import ImageGrab
 
-            if mode == "active_window":
+            if mode == "window":
+                raw_handle = payload.get("handle")
+                if raw_handle is None or (
+                    isinstance(raw_handle, str) and not raw_handle.strip()
+                ):
+                    return ActionResult(
+                        False,
+                        'mode "window" requires a window handle',
+                        {"error_code": "window_handle_required", "mode": "window"},
+                    )
+                try:
+                    hwnd = self._parse_handle(raw_handle)
+                except ValueError as error:
+                    return ActionResult(False, str(error), {
+                        "error_code": "window_handle_invalid", "mode": "window",
+                    })
+                user32 = self._user32()
+                if not user32.IsWindow(hwnd):
+                    return ActionResult(False, "window handle does not exist", {
+                        "error_code": "window_not_found",
+                        "mode": "window",
+                        "handle": f"0x{hwnd:X}",
+                    })
+                if user32.IsIconic(hwnd):
+                    return ActionResult(
+                        False,
+                        "window is minimized and cannot be captured: a minimized "
+                        "window has no composition surface; restore it first "
+                        "(computer.focus_window) or leave the app open in the "
+                        "background without minimizing",
+                        {
+                            "error_code": "window_minimized_not_capturable",
+                            "mode": "window",
+                            "handle": f"0x{hwnd:X}",
+                        },
+                    )
+                expected_pid = payload.get("expected_pid")
+                if expected_pid is not None and (
+                    type(expected_pid) is not int or expected_pid <= 0
+                ):
+                    return ActionResult(False, "expected_pid must be a positive integer", {
+                        "error_code": "window_pid_invalid",
+                        "mode": "window",
+                        "handle": f"0x{hwnd:X}",
+                    })
+                window_pid = self._window_pid(user32, hwnd)
+                if expected_pid is not None and window_pid != expected_pid:
+                    return ActionResult(
+                        False,
+                        "window handle does not belong to expected_pid",
+                        {
+                            "error_code": "window_pid_mismatch",
+                            "mode": "window",
+                            "handle": f"0x{hwnd:X}",
+                            "pid": window_pid,
+                            "expected_pid": expected_pid,
+                        },
+                    )
+                window_handle = f"0x{hwnd:X}"
+                image, capture_method = self._capture_window_image(hwnd)
+            elif mode == "active_window":
                 hwnd = int(self._user32().GetForegroundWindow())
                 info = self._window_info(hwnd)
                 if info is None:
@@ -568,6 +769,12 @@ class ComputerControlActions:
                 "height": int(height),
                 "size_bytes": original_size,
             }
+            if mode == "window":
+                result.update({
+                    "handle": window_handle,
+                    "pid": window_pid,
+                    "capture_method": capture_method,
+                })
             if include_preview:
                 # Reuse the same captured pixels as Chromium; no extra grab.
                 from .image_preview import bounded_jpeg_preview
