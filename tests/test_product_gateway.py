@@ -68,6 +68,7 @@ class FakeExecutor:
             "computer.text_read",
             "computer.search",
             "computer.processes",
+            "computer.system_metrics",
             "computer.terminate_process",
             "computer.text_write",
             "computer.text_patch",
@@ -259,6 +260,26 @@ class FakeExecutor:
                 }],
                 "total_matches": 1,
                 "truncated": False,
+            })
+        if action == "computer.system_metrics":
+            return ActionResult(True, "system metrics", {
+                "cpu_percent": 12.5,
+                "cpu_percent_window_seconds": 0.2,
+                "cpu_count": 8,
+                "memory_total_bytes": 8000,
+                "memory_available_bytes": 2000,
+                "memory_used_bytes": 6000,
+                "memory_used_percent": 75.0,
+                "disks": [{
+                    "volume": "C:",
+                    "total_bytes": 2000,
+                    "free_bytes": 1500,
+                    "used_bytes": 500,
+                    "used_percent": 25.0,
+                    "mount_point": "C:/secret",
+                }],
+                "sampled_at_unix": 2000000000,
+                "internal_path": "C:/secret",
             })
         if action == "artifact.preview":
             return ActionResult(
@@ -497,6 +518,28 @@ class ProductGatewayTests(unittest.TestCase):
         denied = self.gateway.execute(
             "computer.terminate_process",
             {"pid": 4242, "expected_name": "python.exe"},
+            context=self.context,
+            grant=self.grant("computer.processes", projects=()),
+        )
+        self.assertFalse(denied.ok)
+        self.assertEqual("grant_required", denied.data["error_code"])
+
+    def test_computer_system_metrics_redacts_extra_fields_and_requires_device_grant(self) -> None:
+        result = self.gateway.execute(
+            "computer.system_metrics",
+            {},
+            context=self.context,
+            grant=self.grant("computer.system_metrics", projects=()),
+        )
+        self.assertTrue(result.ok)
+        self.assertEqual(12.5, result.data["cpu_percent"])
+        self.assertEqual(75.0, result.data["memory_used_percent"])
+        self.assertNotIn("internal_path", result.data)
+        self.assertNotIn("mount_point", result.data["disks"][0])
+
+        denied = self.gateway.execute(
+            "computer.system_metrics",
+            {},
             context=self.context,
             grant=self.grant("computer.processes", projects=()),
         )

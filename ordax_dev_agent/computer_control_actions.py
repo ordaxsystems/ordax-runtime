@@ -9,6 +9,7 @@ from __future__ import annotations
 import ctypes
 import os
 import json
+import shutil
 import subprocess
 import time
 import uuid
@@ -141,6 +142,32 @@ class _BITMAPINFOHEADER(ctypes.Structure):
 
 class _BITMAPINFO(ctypes.Structure):
     _fields_ = [("bmiHeader", _BITMAPINFOHEADER), ("bmiColors", wintypes.DWORD * 1)]
+
+
+class _MEMORYSTATUSEX(ctypes.Structure):
+    # GlobalMemoryStatusEx physical-memory counters. Only total/available
+    # physical RAM is read; pagefile and virtual counters are not used.
+    _fields_ = [
+        ("dwLength", wintypes.DWORD),
+        ("dwMemoryLoad", wintypes.DWORD),
+        ("ullTotalPhys", ctypes.c_ulonglong),
+        ("ullAvailPhys", ctypes.c_ulonglong),
+        ("ullTotalPageFile", ctypes.c_ulonglong),
+        ("ullAvailPageFile", ctypes.c_ulonglong),
+        ("ullTotalVirtual", ctypes.c_ulonglong),
+        ("ullAvailVirtual", ctypes.c_ulonglong),
+        ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+    ]
+
+
+_DRIVE_FIXED = 3
+_SYSTEM_METRICS_CPU_WINDOW_SECONDS = 0.2
+_SYSTEM_METRICS_MAX_VOLUMES = 32
+
+# Real (non-pseudo) filesystems reported as disk volumes on POSIX.
+_POSIX_DISK_FSTYPES = frozenset({
+    "ext4", "xfs", "btrfs", "zfs", "apfs", "ntfs", "ntfs3", "vfat", "exfat",
+})
 
 
 _CRITICAL_PROCESS_NAMES = frozenset({
@@ -363,6 +390,195 @@ class ComputerControlActions:
             "system processes ready",
             {"processes": items[:max_items], "total_matches": total, "truncated": total > max_items},
         )
+
+    @staticmethod
+    def _filetime_ticks(value: wintypes.FILETIME) -> int:
+        return (int(value.dwHighDateTime) << 32) + int(value.dwLowDateTime)
+
+    @staticmethod
+    def _cpu_percent_from_samples(before: tuple[int, int], after: tuple[int, int]) -> float | None:
+        """CPU busy percent between two (idle_ticks, total_ticks) samples.
+
+        Windows kernel time already includes idle time, so total is
+        kernel + user and busy is total - idle. The same formula applies
+        to /proc/stat ticks. Returns None when no ticks elapsed.
+        """
+        idle_delta = after[0] - before[0]
+        total_delta = after[1] - before[1]
+        if total_delta <= 0 or idle_delta < 0:
+            return None
+        busy = total_delta - idle_delta
+        if busy < 0:
+            busy = 0
+        return round(100.0 * busy / total_delta, 1)
+
+    @staticmethod
+    def _windows_cpu_sample(kernel32: Any) -> tuple[int, int]:
+        idle, kernel, user = (wintypes.FILETIME() for _ in range(3))
+        if not kernel32.GetSystemTimes(
+            ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user),
+        ):
+            raise OSError(f"GetSystemTimes failed: {ctypes.get_last_error()}")
+        total = (
+            ComputerControlActions._filetime_ticks(kernel)
+            + ComputerControlActions._filetime_ticks(user)
+        )
+        return ComputerControlActions._filetime_ticks(idle), total
+
+    @staticmethod
+    def _windows_memory_bytes(kernel32: Any) -> dict[str, int]:
+        status = _MEMORYSTATUSEX()
+        status.dwLength = ctypes.sizeof(status)
+        if not kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            raise OSError(f"GlobalMemoryStatusEx failed: {ctypes.get_last_error()}")
+        total = int(status.ullTotalPhys)
+        available = int(status.ullAvailPhys)
+        if total <= 0:
+            raise OSError("GlobalMemoryStatusEx returned no physical memory")
+        return {"total_bytes": total, "available_bytes": available}
+
+    @staticmethod
+    def _windows_volumes(kernel32: Any) -> list[str]:
+        drives = kernel32.GetLogicalDrives()
+        if not drives:
+            raise OSError(f"GetLogicalDrives failed: {ctypes.get_last_error()}")
+        volumes: list[str] = []
+        for index in range(26):
+            if not drives & (1 << index):
+                continue
+            root = f"{chr(ord('A') + index)}:\\"
+            if kernel32.GetDriveTypeW(root) == _DRIVE_FIXED:
+                volumes.append(root)
+        return volumes[:_SYSTEM_METRICS_MAX_VOLUMES]
+
+    @staticmethod
+    def _parse_meminfo(text: str) -> dict[str, int]:
+        values: dict[str, int] = {}
+        for line in text.splitlines():
+            key, sep, rest = line.partition(":")
+            if not sep:
+                continue
+            parts = rest.strip().split()
+            if len(parts) < 2 or parts[1] != "kB":
+                continue
+            try:
+                values[key.strip()] = int(parts[0]) * 1024
+            except ValueError:
+                continue
+        total = values.get("MemTotal", 0)
+        available = values.get("MemAvailable", values.get("MemFree", 0))
+        if total <= 0:
+            raise OSError("/proc/meminfo has no MemTotal")
+        return {"total_bytes": total, "available_bytes": available}
+
+    @staticmethod
+    def _parse_proc_stat_cpu(text: str) -> tuple[int, int]:
+        for line in text.splitlines():
+            if line.startswith("cpu "):
+                fields = line.split()[1:]
+                try:
+                    ticks = [int(field) for field in fields]
+                except ValueError:
+                    raise OSError("/proc/stat cpu line is not numeric")
+                if len(ticks) < 4:
+                    raise OSError("/proc/stat cpu line is too short")
+                idle = ticks[3] + (ticks[4] if len(ticks) > 4 else 0)
+                return idle, sum(ticks)
+        raise OSError("/proc/stat has no aggregate cpu line")
+
+    @staticmethod
+    def _parse_proc_mounts(text: str) -> list[str]:
+        volumes: list[str] = []
+        for line in text.splitlines():
+            parts = line.split()
+            if len(parts) < 3:
+                continue
+            mountpoint, fstype = parts[1], parts[2]
+            if fstype not in _POSIX_DISK_FSTYPES:
+                continue
+            if mountpoint not in volumes:
+                volumes.append(mountpoint)
+        if "/" not in volumes:
+            volumes.insert(0, "/")
+        return volumes[:_SYSTEM_METRICS_MAX_VOLUMES]
+
+    @staticmethod
+    def _disk_item(volume: str) -> dict[str, Any]:
+        usage = shutil.disk_usage(volume)
+        total = int(usage.total)
+        free = int(usage.free)
+        if total <= 0:
+            raise OSError(f"disk {volume} reports no capacity")
+        used = total - free
+        return {
+            "volume": volume,
+            "total_bytes": total,
+            "free_bytes": free,
+            "used_bytes": used,
+            "used_percent": round(100.0 * used / total, 1),
+        }
+
+    @classmethod
+    def _system_metrics(cls, *, window_seconds: float = _SYSTEM_METRICS_CPU_WINDOW_SECONDS) -> dict[str, Any]:
+        """Bounded CPU/memory/disk snapshot without PowerShell, WMI or polling.
+
+        CPU percent is the average busy percent over one short sampling
+        window (two system-time samples `window_seconds` apart), not an
+        instantaneous or since-boot value. Memory is physical RAM; disks
+        are fixed volumes only (Windows) or real filesystems (POSIX).
+        """
+        if os.name == "nt":
+            kernel32 = ctypes.windll.kernel32
+            kernel32.GetSystemTimes.argtypes = [ctypes.POINTER(wintypes.FILETIME)] * 3
+            kernel32.GetSystemTimes.restype = wintypes.BOOL
+            kernel32.GlobalMemoryStatusEx.argtypes = [ctypes.POINTER(_MEMORYSTATUSEX)]
+            kernel32.GlobalMemoryStatusEx.restype = wintypes.BOOL
+            kernel32.GetLogicalDrives.argtypes = []
+            kernel32.GetLogicalDrives.restype = wintypes.DWORD
+            kernel32.GetDriveTypeW.argtypes = [wintypes.LPCWSTR]
+            kernel32.GetDriveTypeW.restype = wintypes.UINT
+            memory = cls._windows_memory_bytes(kernel32)
+            before = cls._windows_cpu_sample(kernel32)
+            time.sleep(window_seconds)
+            after = cls._windows_cpu_sample(kernel32)
+            volumes = cls._windows_volumes(kernel32)
+        else:
+            with open("/proc/meminfo", encoding="utf-8") as handle:
+                memory = cls._parse_meminfo(handle.read())
+            with open("/proc/stat", encoding="utf-8") as handle:
+                before = cls._parse_proc_stat_cpu(handle.read())
+            time.sleep(window_seconds)
+            with open("/proc/stat", encoding="utf-8") as handle:
+                after = cls._parse_proc_stat_cpu(handle.read())
+            with open("/proc/mounts", encoding="utf-8") as handle:
+                volumes = cls._parse_proc_mounts(handle.read())
+        cpu_percent = cls._cpu_percent_from_samples(before, after)
+        if cpu_percent is None:
+            raise OSError("CPU sampling produced no elapsed ticks")
+        total = memory["total_bytes"]
+        available = memory["available_bytes"]
+        used = total - available
+        return {
+            "cpu_percent": cpu_percent,
+            "cpu_percent_window_seconds": window_seconds,
+            "cpu_count": os.cpu_count(),
+            "memory_total_bytes": total,
+            "memory_available_bytes": available,
+            "memory_used_bytes": used,
+            "memory_used_percent": round(100.0 * used / total, 1),
+            "disks": [cls._disk_item(volume) for volume in volumes],
+            "sampled_at_unix": int(time.time()),
+        }
+
+    def computer_system_metrics(self, payload: dict[str, Any]) -> ActionResult:
+        unsupported = sorted(set(payload))
+        if unsupported:
+            return ActionResult(False, "unsupported field(s): " + ", ".join(unsupported))
+        try:
+            data = self._system_metrics()
+        except (OSError, ValueError) as error:
+            return ActionResult(False, f"system metrics unavailable: {type(error).__name__}: {error}")
+        return ActionResult(True, "system metrics ready", data)
 
     def computer_terminate_process(self, payload: dict[str, Any]) -> ActionResult:
         allowed = {"pid", "expected_name", "force", "tree"}

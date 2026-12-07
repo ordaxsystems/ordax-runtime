@@ -48,6 +48,7 @@ COMPUTER_DEVICE_ACTIONS = frozenset(
         "computer.screenshot",
         "computer.scroll",
         "computer.search",
+        "computer.system_metrics",
         "computer.terminate_process",
         "computer.terminal_exec",
         "computer.text_patch",

@@ -642,6 +642,7 @@ class ComputerFilesystemActions:
             "computer.process_write_stdin",
             "computer.processes",
             "computer.search",
+            "computer.system_metrics",
             "computer.terminal_exec",
             "computer.terminate_process",
             "computer.text_patch",
