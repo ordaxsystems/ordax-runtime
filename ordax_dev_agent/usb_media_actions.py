@@ -15,7 +15,7 @@ from typing import Any
 from .models import ActionResult
 
 USB_SCHEMA = "ordax.usb-media-inventory/2"
-_SERIAL = re.compile(r"[A-Za-z0-9 _.-]{4,64}\\Z")
+_SERIAL = re.compile(r"[A-Za-z0-9 _.-]{4,64}\Z")
 
 # Fixed PowerShell source. Only validated scalar selectors are substituted.
 # Get-Disk / CIM / partition / volume calls are read-only.
