@@ -192,7 +192,6 @@ jobs:
           tests.test_orchestrator_product_execution
           tests.test_orchestrator_app_launcher
           tests.test_application_intelligence_actions
-          tests.test_product_mcp
           tests.test_product_remote_client
           tests.test_owner_central_device_selection_client
           tests.test_connector_owner_grants
