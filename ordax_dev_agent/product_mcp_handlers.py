@@ -989,6 +989,62 @@ def computer_text_read(
         arguments["page_end"] = page_end
     return _invoke(device_id=device_id, action="computer.text_read", space_id=space_id, arguments=arguments)
 
+
+def computer_text_read_batch(
+    device_id: str,
+    paths: list[str],
+    max_total_bytes: int | None = None,
+    space_id: str | None = None,
+) -> dict[str, Any]:
+    arguments: dict[str, Any] = {"paths": paths}
+    if max_total_bytes is not None:
+        arguments["max_total_bytes"] = max_total_bytes
+    return _invoke(device_id=device_id, action="computer.text_read_batch", space_id=space_id, arguments=arguments)
+
+
+def computer_transfer_begin(
+    device_id: str,
+    path: str,
+    size_bytes: int,
+    sha256: str,
+    expected_sha256: str = "",
+    create: bool = False,
+    space_id: str | None = None,
+) -> dict[str, Any]:
+    arguments: dict[str, Any] = {"path": path, "size_bytes": size_bytes, "sha256": sha256, "create": create}
+    if expected_sha256:
+        arguments["expected_sha256"] = expected_sha256
+    return _invoke(device_id=device_id, action="computer.transfer_begin", space_id=space_id, arguments=arguments)
+
+
+def computer_transfer_chunk(
+    device_id: str,
+    transfer_id: str,
+    offset: int,
+    data_base64: str | None = None,
+    text_utf8: str | None = None,
+    space_id: str | None = None,
+) -> dict[str, Any]:
+    arguments: dict[str, Any] = {"transfer_id": transfer_id, "offset": offset}
+    if data_base64 is not None:
+        arguments["data_base64"] = data_base64
+    if text_utf8 is not None:
+        arguments["text_utf8"] = text_utf8
+    return _invoke(device_id=device_id, action="computer.transfer_chunk", space_id=space_id, arguments=arguments)
+
+
+def computer_transfer_status(device_id: str, transfer_id: str, space_id: str | None = None) -> dict[str, Any]:
+    return _invoke(device_id=device_id, action="computer.transfer_status", space_id=space_id, arguments={"transfer_id": transfer_id})
+
+
+def computer_transfer_commit(device_id: str, transfer_id: str, space_id: str | None = None) -> dict[str, Any]:
+    return _invoke(device_id=device_id, action="computer.transfer_commit", space_id=space_id, arguments={"transfer_id": transfer_id})
+
+
+def computer_transfer_abort(device_id: str, transfer_id: str, space_id: str | None = None) -> dict[str, Any]:
+    return _invoke(device_id=device_id, action="computer.transfer_abort", space_id=space_id, arguments={"transfer_id": transfer_id})
+
+
 def computer_search(
     device_id: str,
     root: str,

@@ -344,6 +344,67 @@ class ComputerFilesystemActionsTests(unittest.TestCase):
         self.assertFalse(denied.ok)
         self.assertIn("Excel", denied.summary)
 
+    def test_text_read_batch_reads_several_files_with_same_access_policy(self):
+        first = self.allowed / "one.txt"
+        first.write_bytes(b"first\n")
+        second = self.allowed / "two.txt"
+        second.write_bytes(b"second\n")
+        outside = self.outside / "blocked.txt"
+        outside.write_text("private\n", encoding="utf-8")
+        result = self.registry.execute("computer.text_read_batch", {
+            "paths": [str(first), str(second), str(outside)],
+        })
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(2, result.data["file_count"])
+        self.assertEqual(2, len(result.data["files"]))
+        self.assertEqual("first\n", result.data["files"][0]["content"])
+        self.assertEqual("second\n", result.data["files"][1]["content"])
+        self.assertEqual(1, len(result.data["errors"]))
+        self.assertEqual(str(outside), result.data["errors"][0]["path"])
+
+    def test_text_read_batch_missing_file_is_an_error_not_a_failure(self):
+        good = self.allowed / "good.txt"
+        good.write_text("good\n", encoding="utf-8")
+        result = self.registry.execute("computer.text_read_batch", {
+            "paths": [str(good), str(self.allowed / "missing.txt")],
+        })
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(1, result.data["file_count"])
+        self.assertEqual(1, len(result.data["errors"]))
+        self.assertIn("missing.txt", result.data["errors"][0]["path"])
+
+    def test_text_read_batch_validates_paths_and_byte_limit(self):
+        for bad_paths in ([], ["a.txt"] * 17, "not-a-list"):
+            result = self.registry.execute("computer.text_read_batch", {
+                "paths": bad_paths,
+            })
+            self.assertFalse(result.ok, bad_paths)
+        # A bad entry inside an otherwise valid list is a per-file error,
+        # not a batch failure (same contract as project_text_read_batch).
+        bad_entry = self.registry.execute("computer.text_read_batch", {
+            "paths": [None],
+        })
+        self.assertTrue(bad_entry.ok)
+        self.assertEqual(0, bad_entry.data["file_count"])
+        self.assertEqual(1, len(bad_entry.data["errors"]))
+        first = self.allowed / "big1.txt"
+        first.write_text("x" * 40000, encoding="utf-8")
+        second = self.allowed / "big2.txt"
+        second.write_text("y" * 40000, encoding="utf-8")
+        result = self.registry.execute("computer.text_read_batch", {
+            "paths": [str(first), str(second)],
+            "max_total_bytes": 65536,
+        })
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(1, result.data["file_count"])
+        self.assertEqual(1, len(result.data["errors"]))
+        self.assertIn("byte limit", result.data["errors"][0]["error"])
+        small = self.registry.execute("computer.text_read_batch", {
+            "paths": [str(first)],
+            "max_total_bytes": 1024,
+        })
+        self.assertFalse(small.ok)
+
     def test_office_xlsx_sheet_and_bounded_cell_range(self):
         from io import BytesIO
         from zipfile import ZipFile

@@ -266,6 +266,7 @@ class ActionRegistry(
             "computer.file_stat": self.computer_file_stat,
             "computer.directory_list": self.computer_directory_list,
             "computer.text_read": self.computer_text_read,
+            "computer.text_read_batch": self.computer_text_read_batch,
             "computer.text_write": self.computer_text_write,
             "computer.text_patch": self.computer_text_patch,
             "computer.transfer_begin": self.computer_transfer_begin,
