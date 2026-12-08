@@ -80,6 +80,7 @@ jobs:
           tests.test_native_buildroot_agent_probe
           tests.test_product_device_control_plane
           tests.test_desktop_health_metadata
+          tests.test_desktop_health_metadata
           tests.test_remote_protocol
           tests.test_product_ingress_failover
           tests.test_owner_device_connect_gui
@@ -200,6 +201,7 @@ jobs:
           tests.test_product_action_recovery
           tests.test_product_central_session
           tests.test_product_device_control_plane
+          tests.test_desktop_health_metadata
           tests.test_desktop_health_metadata
           tests.test_product_project_binding_reconcile
           tests.test_desktop_project_binding
