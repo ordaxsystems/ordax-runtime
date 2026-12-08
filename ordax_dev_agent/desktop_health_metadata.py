@@ -1,7 +1,7 @@
 """Read the canonical OrdaX Desktop health snapshot for Product heartbeats.
 
 The Desktop owns the file and its schemas. Runtime reads only the fixed
-%APPDATA%\OrdaX OS Desktop Dev\desktop-health.json location, extracts a
+%APPDATA%\\OrdaX OS Desktop Dev\\desktop-health.json location, extracts a
 small allowlist, and never treats either field family as an authorization
 grant. Missing, stale or malformed metadata is an observation gap, not a
 heartbeat transport failure.
