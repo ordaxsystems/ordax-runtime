@@ -12,7 +12,6 @@ import json
 import os
 import re
 import stat
-import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Mapping
@@ -239,7 +238,8 @@ def read_desktop_health_metadata(
 
     try:
         directory = Path(root_value) / "OrdaX OS Desktop Dev"
-        if directory.is_symlink():
+        directory_info = directory.lstat()
+        if not stat.S_ISDIR(directory_info.st_mode) or _is_reparse_point(directory_info):
             return None
         path = directory / "desktop-health.json"
         payload = _read_bounded_regular_file(path)
