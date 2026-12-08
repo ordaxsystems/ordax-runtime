@@ -529,16 +529,17 @@ class ProductDeviceControlPlane:
         if self.runtime_kind == "ordax-os":
             # Existing Windows and legacy heartbeat payloads remain unchanged.
             payload["runtime_kind"] = self.runtime_kind
-        try:
-            desktop_metadata = canonical_desktop_heartbeat_metadata(
-                self._desktop_health_provider()
-            )
-        except Exception:
-            # Desktop snapshot I/O must never turn a valid heartbeat into an
-            # offline device. Invalid/old metadata is simply not asserted.
-            desktop_metadata = None
-        if desktop_metadata is not None:
-            payload.update(desktop_metadata)
+        if status != "offline":
+            try:
+                desktop_metadata = canonical_desktop_heartbeat_metadata(
+                    self._desktop_health_provider()
+                )
+            except Exception:
+                # Desktop snapshot I/O must never turn a valid heartbeat into
+                # an offline device. Invalid/old metadata is not asserted.
+                desktop_metadata = None
+            if desktop_metadata is not None:
+                payload.update(desktop_metadata)
         self._post("heartbeat", payload, timeout=10.0)
         if publish_manifest:
             self._heartbeat_manifest_published = digest
