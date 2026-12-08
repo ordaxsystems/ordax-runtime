@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import ctypes
 import hashlib
 import json
 import os
@@ -37,6 +38,47 @@ def _digest(path: Path) -> str:
 
 def _valid_hash(value: Any) -> bool:
     return isinstance(value, str) and bool(_SHA.fullmatch(value))
+
+
+def _windows_desktop_path() -> Path:
+    """Resolve the real Windows Desktop known folder, including redirected folders."""
+    if os.name != "nt":
+        raise OSError("@desktop destination is supported only on Windows")
+
+    class _GUID(ctypes.Structure):
+        _fields_ = [
+            ("Data1", ctypes.c_ulong), ("Data2", ctypes.c_ushort),
+            ("Data3", ctypes.c_ushort), ("Data4", ctypes.c_ubyte * 8),
+        ]
+
+    parsed = uuid.UUID("B4BFCC3A-DB2C-424C-B029-7FE99A87C641")
+    guid = _GUID(parsed.time_low, parsed.time_mid, parsed.time_hi_version,
+                 (ctypes.c_ubyte * 8)(*parsed.bytes[8:]))
+    result = ctypes.c_wchar_p()
+    shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+    ole32 = ctypes.WinDLL("ole32", use_last_error=True)
+    status = shell32.SHGetKnownFolderPath(ctypes.byref(guid), 0, None, ctypes.byref(result))
+    if status != 0 or not result.value:
+        raise OSError(status, "Windows could not resolve the Desktop known folder")
+    try:
+        return Path(result.value).resolve()
+    finally:
+        ole32.CoTaskMemFree(ctypes.cast(result, ctypes.c_void_p))
+
+
+def _resolve_transfer_destination(raw: Any) -> str:
+    if not isinstance(raw, str) or not raw.strip():
+        raise ValueError("destination path must be a non-empty string")
+    if raw[:8].casefold() == "@desktop" and raw[8:9] == "":
+        raise ValueError("@desktop is a folder; provide a filename such as @desktop/image.png")
+    if raw[:8].casefold() == "@desktop" and raw[8:9] in {"/", chr(92)}:
+        relative = raw[9:]
+        normalized = relative.replace(chr(92), "/")
+        parts = normalized.split("/")
+        if not normalized or normalized.startswith("/") or any(part in {"", ".", ".."} or ":" in part for part in parts):
+            raise ValueError("@desktop destination must be a safe relative file path")
+        return str(_windows_desktop_path() / Path(*parts))
+    return raw
 
 
 class ComputerTransferActions:
@@ -91,7 +133,14 @@ class ComputerTransferActions:
             return ActionResult(False, "invalid transfer digest or create flag")
         if expected is not None and not _valid_hash(expected):
             return ActionResult(False, "expected_sha256 must be a lowercase SHA-256")
-        path, _ = self._computer_path(payload.get("path"), must_exist=False, mutating=True)
+        try:
+            destination = _resolve_transfer_destination(payload.get("path"))
+        except (OSError, ValueError) as exc:
+            return ActionResult(False, f"could not resolve transfer destination: {exc}")
+        try:
+            path, _ = self._computer_path(destination, must_exist=False, mutating=True)
+        except PermissionError:
+            return ActionResult(False, "destination is outside the authorized computer roots; choose @desktop/<filename> or a path inside another allowed folder")
         if path.exists() and not path.is_file():
             return ActionResult(False, "destination is not a regular file")
         initial = _digest(path) if path.is_file() else None
