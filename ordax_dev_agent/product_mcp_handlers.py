@@ -1049,6 +1049,22 @@ def computer_system_metrics(
     )
 
 
+def forge_host_restart(
+    device_id: str,
+    edition: str,
+    space_id: str | None = None,
+) -> dict[str, Any]:
+
+    return _invoke(
+        device_id=device_id,
+        action="forge.host_restart",
+        space_id=space_id,
+        arguments={
+            "edition": edition,
+        },
+    )
+
+
 def computer_terminate_process(
     device_id: str,
     pid: int,

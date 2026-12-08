@@ -45,7 +45,8 @@ class ProductActionScopeParityTests(unittest.TestCase):
             DEVICE_SCOPED_ACTIONS,
             frozenset({*COMPUTER_DEVICE_ACTIONS, *APP_INTELLIGENCE_DEVICE_ACTIONS,
                        *NATIVE_SURFACE_DEVICE_ACTIONS, *NATIVE_INTELLIGENCE_DEVICE_ACTIONS,
-                       *DEVICE_BLENDER_ACTIONS, *USB_MEDIA_DEVICE_ACTIONS, "forge.app_read"}),
+                       *DEVICE_BLENDER_ACTIONS, *USB_MEDIA_DEVICE_ACTIONS, "forge.app_read",
+                       "forge.host_restart"}),
         )
 
     def test_python_product_mcp_server_must_not_keep_project_bound_computer_tools(self) -> None:
