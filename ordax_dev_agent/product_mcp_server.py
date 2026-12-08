@@ -219,16 +219,23 @@ def computer_click(
     handle: str | None = None,
     expected_pid: int | None = None,
     control_text: str | None = None,
+    control_name: str | None = None,
 ) -> dict[str, Any]:
     if mode == "background":
-        arguments = {
+        arguments: dict[str, Any] = {
             "mode": "background", "handle": handle,
-            "expected_pid": expected_pid, "control_text": control_text,
+            "expected_pid": expected_pid,
             "button": button, "clicks": clicks,
         }
-        # Never allow coordinate-based fallback for targeted input.
-        if x is not None or y is not None:
+        # Only the targeting the caller actually chose travels; the
+        # action layer fails closed when none is present.
+        if control_text is not None:
+            arguments["control_text"] = control_text
+        if control_name is not None:
+            arguments["control_name"] = control_name
+        if x is not None:
             arguments["x"] = x
+        if y is not None:
             arguments["y"] = y
     else:
         arguments = {"x": x, "y": y, "button": button, "clicks": clicks}

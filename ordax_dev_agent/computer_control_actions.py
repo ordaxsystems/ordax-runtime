@@ -1104,16 +1104,36 @@ class ComputerControlActions:
 
     def computer_click(self, payload: dict[str, Any]) -> ActionResult:
         if payload.get("mode") == "background":
-            from .computer_background_button import click_background_button
             from .computer_background_input import UnsupportedBackgroundTarget
+            if payload.get("control_text") is not None and (
+                payload.get("control_name") is not None
+                or payload.get("x") is not None
+                or payload.get("y") is not None
+            ):
+                return ActionResult(False, "background_click_target_ambiguous", {
+                    "error_code": "background_click_target_ambiguous",
+                    "mode": "background",
+                    "action_dispatched": False,
+                })
+            if payload.get("control_text") is not None:
+                from .computer_background_button import click_background_button
+                try:
+                    data = click_background_button(payload)
+                except UnsupportedBackgroundTarget as error:
+                    return ActionResult(False, str(error), {
+                        "error_code": str(error), "mode": "background",
+                        "action_dispatched": False,
+                    })
+                return ActionResult(True, "native background button message dispatched", data)
+            from .computer_background_click import click_background_uia
             try:
-                data = click_background_button(payload)
+                data = click_background_uia(payload)
             except UnsupportedBackgroundTarget as error:
                 return ActionResult(False, str(error), {
                     "error_code": str(error), "mode": "background",
                     "action_dispatched": False,
                 })
-            return ActionResult(True, "native background button message dispatched", data)
+            return ActionResult(True, "background UI Automation activation dispatched", data)
         if payload.get("mode", "foreground") != "foreground":
             return ActionResult(False, "unsupported click mode", {"action_dispatched": False})
         if set(payload) - {"x", "y", "button", "clicks", "mode"}:
