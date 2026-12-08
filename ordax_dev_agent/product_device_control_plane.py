@@ -258,7 +258,11 @@ class ProductDeviceControlPlane:
         # Read the Desktop-owned health snapshot on the existing heartbeat.
         # Missing/stale/invalid data is observation-only and never blocks the
         # authenticated Product transport.
-        self._desktop_health_provider = desktop_health_provider or read_desktop_health_metadata
+        self._desktop_health_provider = (
+            desktop_health_provider
+            if desktop_health_provider is not None
+            else read_desktop_health_metadata
+        )
         # A timed-out confirmation is never replayed blindly. The next
         # reconciliation must first re-read the authoritative pending intents.
         self._uncertain_project_binding_confirmations: set[str] = set()
