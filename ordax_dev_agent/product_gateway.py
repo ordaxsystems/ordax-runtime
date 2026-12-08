@@ -1131,14 +1131,6 @@ class ProductActionGateway:
         self.audit_sink = audit_sink
         self.clock = clock
 
-    def catalog(self) -> list[dict[str, Any]]:
-        available = set(self.executor.names)
-        return [
-            entry
-            for entry in product_action_catalog()
-            if PRODUCT_ACTIONS[entry["name"]].local_action in available
-        ]
-
     def _event(
         self,
         *,

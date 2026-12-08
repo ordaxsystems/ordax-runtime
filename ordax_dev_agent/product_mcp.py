@@ -1,14 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
-
-from .models import ActionResult
-from .product_gateway import (
-    ProductActionGateway,
-    ProductGrant,
-    ProductRequestContext,
-)
 
 
 @dataclass(frozen=True)
@@ -231,66 +223,3 @@ PRODUCT_MCP_TOOLS: tuple[ProductMcpToolSpec, ...] = (
     ProductMcpToolSpec(name="blender_apply_material", action="blender.live_material_apply", effect="write", description="Apply a validated material to one Blender object."),
     ProductMcpToolSpec(name="blender_save", action="blender.live_save", effect="write", description="Save the granted Blender project."),
 )
-
-_TOOL_BY_NAME = {tool.name: tool for tool in PRODUCT_MCP_TOOLS}
-
-
-def product_mcp_tool_catalog(gateway: ProductActionGateway) -> list[dict[str, Any]]:
-    """Return only Product MCP tools whose gateway actions are locally available."""
-    available = {entry["name"]: entry for entry in gateway.catalog()}
-    return [
-        {
-            "name": tool.name,
-            "action": tool.action,
-            "effect": available[tool.action]["effect"],
-            "description": tool.description,
-        }
-        for tool in PRODUCT_MCP_TOOLS
-        if tool.action in available
-    ]
-
-
-class ProductMcpFacade:
-    """Typed MCP-facing facade over ProductActionGateway.
-
-    This is deliberately not an MCP server and performs no authentication,
-    network I/O, grant lookup, or credential handling. A future authenticated
-    MCP host supplies verified context + resolved grant for every invocation.
-    """
-
-    def __init__(self, gateway: ProductActionGateway):
-        self.gateway = gateway
-
-    def tools(self) -> list[dict[str, Any]]:
-        return product_mcp_tool_catalog(self.gateway)
-
-    def call(
-        self,
-        tool_name: str,
-        arguments: dict[str, Any] | None,
-        *,
-        context: ProductRequestContext,
-        grant: ProductGrant,
-    ) -> ActionResult:
-        tool = _TOOL_BY_NAME.get(tool_name)
-        if tool is None:
-            return ActionResult(
-                False,
-                f"Product MCP tool is not exposed: {tool_name}",
-                {"error_code": "product_mcp_tool_not_exposed"},
-            )
-
-        available_actions = {entry["name"] for entry in self.gateway.catalog()}
-        if tool.action not in available_actions:
-            return ActionResult(
-                False,
-                f"Product MCP action is unavailable: {tool.action}",
-                {"error_code": "product_mcp_action_unavailable"},
-            )
-
-        return self.gateway.execute(
-            tool.action,
-            arguments or {},
-            context=context,
-            grant=grant,
-        )
