@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from ordax_dev_agent.actions import ActionRegistry
+from ordax_dev_agent import __version__ as DEVICE_AGENT_VERSION
 from ordax_dev_agent.config import AgentConfig
 from ordax_dev_agent.computer_filesystem_actions import load_computer_access_policy, _readable_installed_product_manifest
 
@@ -58,7 +59,7 @@ class ComputerFilesystemActionsTests(unittest.TestCase):
         self.assertEqual([str(self.allowed.resolve())], status.data["allowed_roots"])
         self.assertEqual([], status.data["allowed_applications"])
         reported = status.data["runtime_capabilities"]
-        self.assertEqual(reported["agent_version"], "1.31.0")
+        self.assertEqual(reported["agent_version"], DEVICE_AGENT_VERSION)
         expected_implemented = sorted(
             name for name in self.registry.names if name.startswith("computer.")
         )

@@ -7,6 +7,7 @@ import tempfile
 import threading
 import unittest
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -160,9 +161,9 @@ class ProductDeviceControlPlaneTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "project not registered"):
                 registry._project({"project": "project-7"})
 
-    def plane(self, root: Path, handler):
+    def plane(self, root: Path, handler, **kwargs):
         token(root)
-        plane = ProductDeviceControlPlane(config(root))
+        plane = ProductDeviceControlPlane(config(root), **kwargs)
         plane.http.close()
         plane.http = httpx.Client(
             transport=httpx.MockTransport(handler),
@@ -435,6 +436,90 @@ class ProductDeviceControlPlaneTests(unittest.TestCase):
                 plane.heartbeat(["agent.status"], agent_version="1.2.3",
                                 metadata={"max_concurrent_jobs": True})
             plane.http.close()
+
+    def test_heartbeat_forwards_fresh_desktop_instance_and_session_metadata(self):
+        seen = []
+
+        def handler(request):
+            seen.append(json.loads(request.content))
+            return httpx.Response(200, json={"ok": True, "recorded": True})
+
+        attested_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        desktop_metadata = {
+            "instance_id": "123e4567-e89b-42d3-a456-426614174000",
+            "catalog_digest": "a" * 64,
+            "desktop_session": {
+                "account_authenticated": False,
+                "pin_unlocked": True,
+                "subject_fingerprint": None,
+                "attested_at": attested_at,
+            },
+        }
+        with tempfile.TemporaryDirectory() as raw:
+            plane = self.plane(
+                Path(raw), handler,
+                desktop_health_provider=lambda: desktop_metadata,
+            )
+            try:
+                plane.heartbeat(["agent.status"], agent_version="1.2.3")
+                self.assertEqual(seen[-1]["instance_id"], desktop_metadata["instance_id"])
+                self.assertEqual(seen[-1]["catalog_digest"], desktop_metadata["catalog_digest"])
+                self.assertEqual(seen[-1]["desktop_session"], desktop_metadata["desktop_session"])
+                self.assertEqual(seen[-1]["status"], "online")
+                self.assertEqual(plane.product_central_session.ticks, 1)
+            finally:
+                plane.http.close()
+
+    def test_desktop_health_failure_or_invalid_metadata_never_breaks_heartbeat(self):
+        seen = []
+
+        def handler(request):
+            seen.append(json.loads(request.content))
+            return httpx.Response(200, json={"ok": True, "recorded": True})
+
+        def broken_provider():
+            raise OSError("private Desktop health path must not leak")
+
+        invalid_metadata = {
+            "instance_id": "not-a-uuid",
+            "catalog_digest": "A" * 64,
+            "desktop_session": {
+                "account_authenticated": "true",
+                "pin_unlocked": True,
+                "subject_fingerprint": "email@example.invalid",
+                "attested_at": "not-a-date",
+            },
+        }
+        with tempfile.TemporaryDirectory() as raw:
+            plane = self.plane(Path(raw), handler, desktop_health_provider=broken_provider)
+            try:
+                plane.heartbeat(["agent.status"], agent_version="1.2.3")
+                self.assertTrue(plane.is_paired)
+                self.assertNotIn("instance_id", seen[-1])
+                self.assertNotIn("catalog_digest", seen[-1])
+                self.assertNotIn("desktop_session", seen[-1])
+            finally:
+                plane.http.close()
+
+        with tempfile.TemporaryDirectory() as raw:
+            plane = self.plane(
+                Path(raw), handler,
+                desktop_health_provider=lambda: invalid_metadata,
+            )
+            try:
+                plane.heartbeat(["agent.status"], agent_version="1.2.3")
+                self.assertTrue(plane.is_paired)
+                self.assertNotIn("instance_id", seen[-1])
+                self.assertNotIn("desktop_session", seen[-1])
+            finally:
+                plane.http.close()
+
+    def test_desktop_health_provider_must_be_callable(self):
+        with tempfile.TemporaryDirectory() as raw:
+            with self.assertRaisesRegex(TypeError, "Desktop health provider"):
+                ProductDeviceControlPlane(
+                    config(Path(raw)), desktop_health_provider="not-a-callback",
+                )
 
     def test_heartbeat_uses_product_transport_only(self):
         seen = []

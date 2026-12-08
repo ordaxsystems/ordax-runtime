@@ -18,6 +18,10 @@ from ordax_connector.capabilities import canonical_capabilities, capability_dige
 from . import __version__ as DEVICE_AGENT_VERSION
 from .config import AgentConfig, product_execution_capacity
 from .device_credentials import resolve_token_path
+from .desktop_health_metadata import (
+    canonical_desktop_heartbeat_metadata,
+    read_desktop_health_metadata,
+)
 from .models import ActionResult, AgentJob
 from .product_central_session import ProductCentralSessionClient
 from .desktop_project_binding import resolve_desktop_project_workspace
@@ -233,6 +237,7 @@ class ProductDeviceControlPlane:
         device_credential_provider: Callable[[], dict[str, str] | None] | None = None,
         project_binding_provider: Callable[[], dict[str, Any] | None] | None = None,
         project_binding_resolver: Callable[[dict[str, str], str], Project] | None = None,
+        desktop_health_provider: Callable[[], dict[str, Any] | None] | None = None,
     ):
         if not config.product_mcp_url:
             raise RuntimeError("ORDAX_PRODUCT_MCP_URL is required for the canonical device transport.")
@@ -247,6 +252,16 @@ class ProductDeviceControlPlane:
             raise TypeError("Project binding resolver requires a callable provider")
         self._project_binding_resolver = (
             project_binding_resolver or resolve_desktop_project_workspace
+        )
+        if desktop_health_provider is not None and not callable(desktop_health_provider):
+            raise TypeError("Desktop health provider must be callable")
+        # Read the Desktop-owned health snapshot on the existing heartbeat.
+        # Missing/stale/invalid data is observation-only and never blocks the
+        # authenticated Product transport.
+        self._desktop_health_provider = (
+            desktop_health_provider
+            if desktop_health_provider is not None
+            else read_desktop_health_metadata
         )
         # A timed-out confirmation is never replayed blindly. The next
         # reconciliation must first re-read the authoritative pending intents.
@@ -514,6 +529,17 @@ class ProductDeviceControlPlane:
         if self.runtime_kind == "ordax-os":
             # Existing Windows and legacy heartbeat payloads remain unchanged.
             payload["runtime_kind"] = self.runtime_kind
+        if status != "offline":
+            try:
+                desktop_metadata = canonical_desktop_heartbeat_metadata(
+                    self._desktop_health_provider()
+                )
+            except Exception:
+                # Desktop snapshot I/O must never turn a valid heartbeat into
+                # an offline device. Invalid/old metadata is not asserted.
+                desktop_metadata = None
+            if desktop_metadata is not None:
+                payload.update(desktop_metadata)
         self._post("heartbeat", payload, timeout=10.0)
         if publish_manifest:
             self._heartbeat_manifest_published = digest
