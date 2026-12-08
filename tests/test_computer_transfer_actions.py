@@ -5,11 +5,13 @@ import base64
 import hashlib
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from types import SimpleNamespace
 
 from ordax_dev_agent.computer_transfer_actions import (
     ComputerTransferActions, MAX_CHUNK_BYTES, MAX_TRANSFER_BYTES,
+    _resolve_transfer_destination,
 )
 
 
@@ -50,6 +52,43 @@ class ComputerTransferTests(unittest.TestCase):
             "transfer_id": transfer_id, "offset": offset,
             "data_base64": base64.b64encode(chunk).decode("ascii"),
         })
+
+    def test_desktop_alias_resolves_to_authorized_known_folder(self):
+        content = b"generated image bytes"
+        destination = self.h.allowed / "Desktop" / "image.png"
+        with patch(
+            "ordax_dev_agent.computer_transfer_actions._windows_desktop_path",
+            return_value=destination.parent,
+        ):
+            started = self.h.computer_transfer_begin({
+                "path": "@desktop/image.png", "size_bytes": len(content),
+                "sha256": hashlib.sha256(content).hexdigest(), "create": True,
+            })
+        self.assertTrue(started.ok, started.summary)
+        transfer_id = started.data["transfer_id"]
+        self.assertTrue(self.chunk(transfer_id, 0, content).ok)
+        committed = self.h.computer_transfer_commit({"transfer_id": transfer_id})
+        self.assertTrue(committed.ok, committed.summary)
+        self.assertEqual(destination.read_bytes(), content)
+        self.assertEqual(committed.data["path"], str(destination.resolve()))
+
+    def test_desktop_alias_accepts_windows_separators_and_case(self):
+        desktop = self.h.allowed / "Desktop"
+        with patch(
+            "ordax_dev_agent.computer_transfer_actions._windows_desktop_path",
+            return_value=desktop,
+        ):
+            resolved = Path(_resolve_transfer_destination("@DESKTOP" + chr(92) + "images" + chr(92) + "model.png"))
+        self.assertEqual(resolved, desktop / "images" / "model.png")
+
+    def test_desktop_alias_rejects_parent_traversal(self):
+        content = b"x"
+        result = self.h.computer_transfer_begin({
+            "path": "@desktop/../outside.png", "size_bytes": len(content),
+            "sha256": hashlib.sha256(content).hexdigest(), "create": True,
+        })
+        self.assertFalse(result.ok)
+        self.assertIn("safe relative file path", result.summary)
 
     def test_large_binary_resumes_replays_and_commits_atomically(self):
         data = (b"hello\x00\xff" + "caf\u00e9".encode("utf-8")) * 6200
@@ -120,11 +159,12 @@ class ComputerTransferTests(unittest.TestCase):
         args = {"path": str(self.file), "size_bytes": MAX_TRANSFER_BYTES + 1,
                 "sha256": "0" * 64, "create": True}
         self.assertFalse(self.h.computer_transfer_begin(args).ok)
-        with self.assertRaises(PermissionError):
-            self.h.computer_transfer_begin({
-                "path": str(self.root / "outside.txt"), "size_bytes": 1,
-                "sha256": "0" * 64, "create": True,
-            })
+        denied = self.h.computer_transfer_begin({
+            "path": str(self.root / "outside.txt"), "size_bytes": 1,
+            "sha256": "0" * 64, "create": True,
+        })
+        self.assertFalse(denied.ok)
+        self.assertIn("authorized computer roots", denied.summary)
         started = self.begin(b"x")
         tid = started.data["transfer_id"]
         self.assertFalse(self.h.computer_transfer_chunk({
