@@ -32,6 +32,7 @@ from .workspace_actions import WorkspaceActions
 from .preview_actions import PreviewActions
 from .browser_session_actions import BrowserSessionActions
 from .computer_control_actions import ComputerControlActions
+from .forge_host_actions import ForgeHostActions
 from .computer_parity_actions import ComputerParityActions
 from .computer_filesystem_actions import ComputerFilesystemActions, load_computer_access_policy
 from .computer_transfer_actions import ComputerTransferActions
@@ -145,6 +146,7 @@ class ActionRegistry(
     PreviewActions,
     BrowserSessionActions,
     ComputerControlActions,
+    ForgeHostActions,
     ComputerParityActions,
     ComputerFilesystemActions,
     ComputerTransferActions,
@@ -255,6 +257,7 @@ class ActionRegistry(
             "computer.scroll": self.computer_scroll,
             "computer.processes": self.computer_processes,
             "computer.system_metrics": self.computer_system_metrics,
+            "forge.host_restart": self.forge_host_restart,
             "computer.terminate_process": self.computer_terminate_process,
             "computer.access_status": self.computer_access_status,
             "usb.list": self.usb_list,

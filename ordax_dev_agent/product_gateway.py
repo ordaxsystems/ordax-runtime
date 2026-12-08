@@ -415,6 +415,10 @@ PRODUCT_TYPED_ACTIONS: dict[str, ProductActionSpec] = {
         "computer.process_stop", "computer.process_stop",
         frozenset({"process_id"}), project_required=False, effect="write",
     ),
+    "forge.host_restart": ProductActionSpec(
+        "forge.host_restart", "forge.host_restart",
+        frozenset({"edition"}), project_required=False, effect="write",
+    ),
     "process.start": ProductActionSpec(
         "process.start", "process.start", frozenset({"project", "argv", "cwd", "env", "wait_seconds"}), effect="execute",
     ),
@@ -1022,6 +1026,17 @@ def _sanitize_product_result(
                 "cpu_percent", "cpu_percent_window_seconds", "cpu_count",
                 "memory_total_bytes", "memory_available_bytes", "memory_used_bytes",
                 "memory_used_percent", "disks", "sampled_at_unix",
+            )
+            if key in data
+        }
+    elif action == "forge.host_restart":
+        # Bounded restart evidence only: schema, edition, PIDs, origin,
+        # HTTP status and the verified project name. No paths or command lines.
+        data = {
+            key: data[key]
+            for key in (
+                "schema", "edition", "previous_pid", "pid", "origin",
+                "http_status", "project_name",
             )
             if key in data
         }
