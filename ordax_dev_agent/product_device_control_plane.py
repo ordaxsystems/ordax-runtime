@@ -27,6 +27,7 @@ from .product_central_session import ProductCentralSessionClient
 from .desktop_project_binding import resolve_desktop_project_workspace
 from .projects import Project, canonical_github_repository_full_name
 from .product_action_scope import DEVICE_BLENDER_ACTIONS, PROJECT_MCP_ACTIONS
+from .product_audit import LocalJsonlAuditSink
 from .remote_protocol import (
     DeviceAuthorizationError,
     TransientDeliveryError,
@@ -271,6 +272,10 @@ class ProductDeviceControlPlane:
             uuid.UUID(self.device_id)
         except ValueError as error:
             raise RuntimeError("ORDAX_DEVICE_ID must be a UUID.") from error
+        # Canonical Product audit sink: append-only local JSONL under the
+        # device state dir. The gateway fails closed (audit_unavailable)
+        # when the sink raises, so the sink never swallows a write error.
+        self._audit_sink = LocalJsonlAuditSink(self.config.state_dir, self.device_id)
         # The native callback is owned by the existing OS identity store. It
         # must be rechecked before transport: an enrolled credential can be
         # rotated or revoked while this Runtime process is still alive.
@@ -1016,7 +1021,7 @@ class ProductDeviceControlPlane:
         }
 
     def record_product_audit(self, event) -> None:
-        del event
-        raise RuntimeError(
-            "Canonical Product audit transport is not enabled; refusing legacy operator/D1 audit fallback."
-        )
+        # Canonical sink: append-only local JSONL under state_dir/audit/.
+        # A write failure raises and the gateway fails the action closed
+        # (audit_unavailable) instead of running it without a trail.
+        self._audit_sink.record(event)
