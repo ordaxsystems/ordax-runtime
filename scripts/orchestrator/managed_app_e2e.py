@@ -1,4 +1,27 @@
-"""Disposable Windows CI fixture, not an installation receipt or live grant."""
+"""Disposable Windows CI fixture, not an installation receipt or live grant.
+
+Managed E2E for the packaged Forge App, run from the forge Windows workflow
+against a fresh disposable profile (LOCALAPPDATA under a temp dir).
+
+Contract asserted here — current Forge behavior (2026-12-10):
+
+* A fresh profile is EMPTY. Since forge d73f305 (2026-12-07) the packaged
+  App retires the former OrdaX OS dedicated scope on every non-staged
+  startup and seeds nothing ("normal Forge is project-centric"). There is
+  no project, no projectScope, no coordinator and no work list to read.
+* Analysis runs through the OrdaX MCP: ``analysisMode`` is
+  ``'gpt_via_ordax_mcp'`` (forge ecdc5e7, 2026-12-06). The old name
+  ``'gpt_via_forge_mcp'`` and the dedicated project seeded before 2026-12-07
+  are gone; this fixture asserts the current contract, it does not revive
+  either of them.
+* The App stays passive: ``engine == 'passive-app'``,
+  ``autonomousExecution is False``, ``analysisAvailable is False``.
+
+The lease renewal, session close and Product executor phases are preserved:
+renewal must keep the same process/session with a rotated ephemeral key and
+the fresh profile must still be empty afterwards; closing the session must
+not terminate the human App.
+"""
 import hashlib
 import json
 import os
@@ -15,9 +38,52 @@ from ordax_dev_agent.orchestrator_app_bridge import ExpectedOrchestratorIdentity
 from ordax_dev_agent.orchestrator_app_launcher import VerifiedOrchestratorInstallation, launch_verified_orchestrator
 
 
+phase = 'preflight'
+
+
+def _is_fresh_profile(status, projects):
+    """True only when status/projects describe a fresh, empty Forge profile."""
+    return (
+        isinstance(status, dict)
+        and isinstance(projects, dict)
+        and status.get('autonomousExecution') is False
+        and status.get('analysisAvailable') is False
+        and status.get('analysisMode') == 'gpt_via_ordax_mcp'
+        and status.get('engine') == 'passive-app'
+        and 'coordinatorAvailable' not in status
+        and projects.get('projects') == []
+        and status.get('projectScope') is None
+        and projects.get('projectScope') is None
+    )
+
+
+def assert_fresh_profile(status, projects):
+    """Raise managed_fixture_state_mismatch unless the profile is fresh/empty."""
+    if not _is_fresh_profile(status, projects):
+        raise RuntimeError('managed_fixture_state_mismatch')
+
+
+def assert_renewed_fresh_profile(status, projects):
+    """Same contract re-checked after lease renewal, same process/session."""
+    if not _is_fresh_profile(status, projects):
+        raise RuntimeError('managed_fixture_renewal_mismatch')
+
+
+def assert_product_status(status):
+    """Product executor reads the same passive status through its own channel."""
+    if (not isinstance(status, dict)
+            or status.get('engine') != 'passive-app'
+            or status.get('analysisAvailable') is not False
+            or status.get('analysisMode') != 'gpt_via_ordax_mcp'):
+        raise RuntimeError('managed_fixture_product_execution_mismatch')
+
+
 def run():
+    global phase
+    phase = 'preflight'
     if os.name != 'nt' or os.environ.get('GITHUB_ACTIONS') != 'true':
         raise RuntimeError('managed_fixture_requires_windows_ci')
+    phase = 'verify_packaged_identity'
     app_root = Path(sys.argv[1]).resolve(strict=True)
     proof = json.loads((app_root / 'dist/orchestrator-packaged-proof.json').read_text())
     if proof['sourceCommit'] != os.environ['GITHUB_SHA'] or proof['status'] != 'verified':
@@ -41,28 +107,29 @@ def run():
             return child
         with patch.dict(os.environ, {'LOCALAPPDATA': fresh}):
             try:
+                phase = 'managed_launcher_bootstrap'
                 with patch('ordax_dev_agent.orchestrator_app_launcher.subprocess.Popen', side_effect=capture):
                     session = launch_verified_orchestrator(installation=installation, authorize=lambda: authorization)
+                phase = 'managed_status_read'
                 status = session.read('status')
                 projects = session.read('projects_list')
-                if (status['autonomousExecution'] is not False
-                        or status.get('analysisAvailable') is not True
-                        or status.get('analysisMode') != 'app_owned'
-                        or 'coordinatorAvailable' in status
-                        or projects['projects'] != []):
-                    raise RuntimeError('managed_fixture_state_mismatch')
+                phase = 'managed_status_assertions'
+                assert_fresh_profile(status, projects)
+                phase = 'managed_lease_renewal'
                 original_pid, original_session = session.pid, session._client._session_id
                 old_key = bytes(session._client._key)
                 authorization = replace(authorization, expires_at_ms=int(time.time()*1000)+600000)
                 renewed_until = session.renew()
                 if (renewed_until <= int(time.time()*1000) or session.pid != original_pid
                         or session._client._session_id != original_session
-                        or bytes(session._client._key) == old_key
-                        or session.read('projects_list')['projects'] != []):
+                        or bytes(session._client._key) == old_key):
                     raise RuntimeError('managed_fixture_renewal_mismatch')
+                assert_renewed_fresh_profile(session.read('status'), session.read('projects_list'))
+                phase = 'managed_session_close'
                 session.close()
                 if session._child.poll() is not None:
                     raise RuntimeError('managed_fixture_closed_human_app')
+                phase = 'product_executor_setup'
                 # A second disposable profile exercises the Product task executor,
                 # real live-authority parser and real verified launcher together.
                 from ordax_dev_agent.models import AgentJob
@@ -91,10 +158,13 @@ def run():
                     plane._post = product_post
                     with patch.dict(os.environ, {'LOCALAPPDATA': product_profile}), patch(
                             'ordax_dev_agent.orchestrator_app_launcher.subprocess.Popen', side_effect=capture):
+                        phase = 'product_executor_launch'
                         result = execute_orchestrator_app_status(plane, job,
                             installation_provider=lambda: product_installation)
-                    if not result.ok or result.data['status']['engine'] != 'app-owned' or len(calls) < 4:
+                    phase = 'product_executor_assertions'
+                    if not result.ok or len(calls) < 4:
                         raise RuntimeError('managed_fixture_product_execution_mismatch')
+                    assert_product_status(result.data.get('status'))
                 print(json.dumps({'schema':'ordax.orchestrator-managed-app-e2e/1', 'ok':True,
                     'productTaskExecutor':True, 'freshProductAuthorization':True,
                     'pythonRuntimeClient':True, 'packagedElectron':True, 'allBundleFilesPinned':True,
@@ -118,8 +188,17 @@ if __name__ == '__main__':
     try:
         run()
     except Exception as error:
-        # Only local protocol reason codes; never arbitrary exception content.
-        allowed = {'host_managed_launch_unavailable','host_profile_binding_required','host_verified_installation_required'}
+        # Emit only a fixed local reason and phase; never exception text, paths,
+        # process identifiers, credentials, authorization or provider content.
+        allowed = {
+            'managed_fixture_requires_windows_ci', 'managed_fixture_build_mismatch',
+            'managed_fixture_state_mismatch', 'managed_fixture_renewal_mismatch',
+            'managed_fixture_closed_human_app', 'managed_fixture_product_execution_mismatch',
+            'host_managed_launch_unavailable', 'host_profile_binding_required',
+            'host_verified_installation_required',
+        }
+        message = str(error)
+        reason = message if message in allowed else 'managed_fixture_failed'
         print(json.dumps({'schema':'ordax.orchestrator-managed-app-e2e/1','ok':False,
-            'reason':str(error) if str(error) in allowed else 'managed_fixture_failed'}), file=sys.stderr)
+            'phase':phase, 'reason':reason}), file=sys.stderr)
         raise SystemExit(2)
