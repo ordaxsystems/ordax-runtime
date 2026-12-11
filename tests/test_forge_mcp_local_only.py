@@ -71,6 +71,7 @@ class ForgeMcpLocalOnlyTests(unittest.TestCase):
         installer = (self.root / "packaging/windows/forge-mcp.iss").read_text(encoding="utf-8")
         self.assertIn("AppName=Forge MCP", installer)
         self.assertIn("Programs\\Forge MCP", installer)
+        self.assertIn("UsePreviousGroup=no", installer)
         self.assertIn("forge-mcp.exe", installer)
         self.assertIn("[Icons]", installer)
         self.assertIn("RunInstalledSmoke", installer)

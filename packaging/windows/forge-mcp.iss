@@ -18,6 +18,7 @@ AppVersion={#AppVersion}
 AppPublisher=ORDAX
 DefaultDirName={localappdata}\Programs\Forge MCP
 UsePreviousAppDir=no
+UsePreviousGroup=no
 DefaultGroupName=Forge MCP
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest

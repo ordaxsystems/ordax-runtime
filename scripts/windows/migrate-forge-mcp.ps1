@@ -171,14 +171,21 @@ function Backup-LegacyShortcuts([string]$BackupRoot) {
     $paths = @(
         (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\OrdaX MCP\Iniciar ou reativar OrdaX MCP.lnk'),
         (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\OrdaX MCP\OrdaX MCP.lnk'),
+        (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\OrdaX MCP\Forge MCP - Guia.lnk'),
+        (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\OrdaX MCP\Forge MCP - Configuracao.lnk'),
         (Join-Path $env:USERPROFILE 'Desktop\OrdaX MCP.lnk')
     )
+    $notepad = [IO.Path]::GetFullPath((Join-Path $env:SystemRoot 'System32\notepad.exe'))
     foreach ($path in $paths) {
         if (!(Test-Path -LiteralPath $path -PathType Leaf)) { continue }
         $shortcut = $shell.CreateShortcut($path)
         $target = [IO.Path]::GetFullPath([string]$shortcut.TargetPath)
-        if (!$target.StartsWith($OldRoot + '\',[StringComparison]::OrdinalIgnoreCase)) {
-            throw "Legacy shortcut target is not owned by the old installation: $path"
+        $arguments = [string]$shortcut.Arguments
+        $legacyOwned = $target.StartsWith($OldRoot + '\',[StringComparison]::OrdinalIgnoreCase)
+        $misplacedForgeOwned = $target -ieq $notepad -and
+            $arguments.IndexOf($NewRoot,[StringComparison]::OrdinalIgnoreCase) -ge 0
+        if (!$legacyOwned -and !$misplacedForgeOwned) {
+            throw "Shortcut target is not owned by either verified installation: $path"
         }
         $programsRoot = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
         $relative = if ($path.StartsWith($programsRoot,[StringComparison]::OrdinalIgnoreCase)) {
@@ -227,6 +234,21 @@ function Remove-VerifiedLegacyShortcuts {
         if ($target.StartsWith($OldRoot + '\',[StringComparison]::OrdinalIgnoreCase)) {
             Remove-Item -LiteralPath $path -Force
         } else { throw "Legacy shortcut target is not owned by the old installation: $path" }
+    }
+    $misplacedForge = @(
+        (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\OrdaX MCP\Forge MCP - Guia.lnk'),
+        (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\OrdaX MCP\Forge MCP - Configuracao.lnk')
+    )
+    $notepad = [IO.Path]::GetFullPath((Join-Path $env:SystemRoot 'System32\notepad.exe'))
+    foreach ($path in $misplacedForge) {
+        if (!(Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+        $shortcut = $shell.CreateShortcut($path)
+        $target = [IO.Path]::GetFullPath([string]$shortcut.TargetPath)
+        $arguments = [string]$shortcut.Arguments
+        if ($target -ieq $notepad -and
+            $arguments.IndexOf($NewRoot,[StringComparison]::OrdinalIgnoreCase) -ge 0) {
+            Remove-Item -LiteralPath $path -Force
+        } else { throw "Misplaced Forge shortcut is not owned by the new installation: $path" }
     }
     $oldGroup = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\OrdaX MCP'
     if (Test-Path -LiteralPath $oldGroup -PathType Container) {
