@@ -24,7 +24,10 @@ desktop = [
 ]
 
 [project.scripts]
-ordax-mcp = "ordax_dev_agent.product_mcp_server:main"
+# Default developer MCP is local stdio: no OAuth, Supabase or remote control-plane dependency.
+ordax-mcp = "ordax_dev_agent.mcp_server:main"
+# Authenticated remote Product MCP remains an explicit, separate entrypoint.
+ordax-product-mcp = "ordax_dev_agent.product_mcp_server:main"
 ordax-studio-mcp = "ordax_studio.mcp_server:main"
 ordax-dev-agent = "ordax_dev_agent.main:main"
 ordax-owner-grants = "ordax_dev_agent.owner_grants_cli:main"
@@ -39,4 +42,4 @@ include = ["mcp_blender_unity*", "ordax_core*", "ordax_studio*", "ordax_connecto
 
 [tool.setuptools.package-data]
 ordax_dev_agent = ["assets/*.py", "assets/*.cs", "assets/*.json"]
-ordax_studio = ["host_bridge.js", "*.json"]
+ordax_studio = ["*.json", "assets/*.json", "host_bridge.js"]
