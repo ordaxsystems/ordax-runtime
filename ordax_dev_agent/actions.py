@@ -595,10 +595,13 @@ class ActionRegistry(
         if default in self.projects and self.projects[default].root.is_dir():
             return default
 
-        for slug, project in self.projects.items():
-            if project.root.is_dir():
-                return slug
-        raise ValueError("no registered project directories are available")
+        if not self.projects:
+            raise ValueError(
+                "no project is registered; discover and bind a project from the user's request"
+            )
+        raise ValueError(
+            "project selection is required; choose the project identified by the user's request"
+        )
 
     @property
     def on_observation(self):

@@ -41,7 +41,7 @@ class AgentConfig:
     hordax_path: Path
     bridge_path: Path
     projects: dict | None = None
-    default_project: str = "hordax"
+    default_project: str | None = None
     adapters: tuple[str, ...] = ()
     control_plane_protocol: str = "cloudflare-v3"
     device_id: str | None = None
@@ -98,13 +98,19 @@ class AgentConfig:
         )
 
         projects = settings.get("projects")
-        default_project = settings.get("default_project", "hordax")
-        if (
-            isinstance(projects, dict)
-            and len(projects) == 1
-            and default_project not in projects
+        if projects is not None and not isinstance(projects, dict):
+            raise ValueError("projects must be an object keyed by project slug")
+        default_project = settings.get("default_project")
+        if default_project is not None and (
+            not isinstance(default_project, str)
+            or not default_project.strip()
         ):
-            default_project = next(iter(projects))
+            raise ValueError("default_project must be a non-empty registered project slug or null")
+        # A stale default is not authority to resurrect an unregistered project.
+        if default_project is not None and (
+            not isinstance(projects, dict) or default_project not in projects
+        ):
+            default_project = None
 
         protocol = os.environ.get(
             "ORDAX_CONTROL_PLANE_PROTOCOL",

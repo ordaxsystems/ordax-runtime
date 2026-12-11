@@ -40,3 +40,8 @@ Não apagar em massa `%LOCALAPPDATA%\OrdaX`, bancos, memória, recibos ou dados 
 ## Primeiro teste de ferramenta no Codex
 
 Uma execução isolada do Codex CLI conectou ao `forge_mcp` stdio e completou `projects_list`; a lista retornada está vazia. `forge_status` chegou ao servidor, mas não pode selecionar projeto porque `agent-settings.json` contém `projects: {}`. Nenhum projeto foi registrado automaticamente. O cadastro permanece pendente de decisão explícita de escopo/diretórios; Achegue-se não deve ser cadastrado como projeto Forge, conforme decisão do proprietário de 10/12/2026.
+## Registro dinâmico de projetos
+
+O registro de projetos começa vazio. Não há projeto padrão implícito, nem Hordax, nem seleção automática do primeiro diretório. O MCP resolve o projeto pela solicitação corrente: usa o identificador explícito quando fornecido; em continuidade inequívoca, pode reutilizar o projeto ativo; se não for possível identificar o projeto, pede esclarecimento. Para diretórios existentes, descobre e vincula o diretório autorizado sob a raiz de workspace; para projetos novos, cria e registra somente após a solicitação correspondente. O registro persistente cresce conforme o uso, sem lista de projetos hardcoded.
+
+A configuração atual `projects: {}` é válida e não deve ser tratada como falha. `default_project` permanece nulo enquanto o usuário não escolher explicitamente um padrão. Um valor antigo apontando para projeto não registrado é ignorado; o Runtime não ressuscita diretórios antigos implicitamente.

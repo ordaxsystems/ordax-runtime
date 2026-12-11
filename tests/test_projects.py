@@ -26,9 +26,47 @@ class ProjectTests(unittest.TestCase):
                                   projects={'model': {'path': str(self.project), 'apps': ['blender', 'unity']}},
                                   default_project='model')
 
-    def test_legacy_hordax_and_explicit_empty_registry(self):
-        self.assertIn('hordax', load_projects(replace(self.config, projects=None)))
+    def test_missing_and_explicit_empty_registry_both_start_empty(self):
+        self.assertEqual(load_projects(replace(self.config, projects=None)), {})
         self.assertEqual(load_projects(replace(self.config, projects={})), {})
+
+    def test_no_default_project_is_inferred_from_a_single_registered_project(self):
+        self.config.state_dir.mkdir()
+        (self.config.state_dir / "agent-settings.json").write_text(
+            json.dumps({
+                "projects": {
+                    "salvador-lacerda-2d": {
+                        "path": str(self.project),
+                        "apps": ["unity", "blender"],
+                    }
+                }
+            }),
+            encoding="utf-8",
+        )
+        with patch.dict(os.environ, {"ORDAX_AGENT_STATE_DIR": str(self.config.state_dir)}, clear=False):
+            loaded = AgentConfig.from_env()
+        self.assertIsNone(loaded.default_project)
+
+    def test_stale_default_is_ignored_and_multiple_projects_require_request_selection(self):
+        other = self.root / "other"
+        other.mkdir()
+        self.config.state_dir.mkdir()
+        (self.config.state_dir / "agent-settings.json").write_text(
+            json.dumps({
+                "default_project": "hordax",
+                "projects": {
+                    "model": {"path": str(self.project), "apps": []},
+                    "other": {"path": str(other), "apps": []},
+                },
+            }),
+            encoding="utf-8",
+        )
+        with patch.dict(os.environ, {"ORDAX_AGENT_STATE_DIR": str(self.config.state_dir)}, clear=False):
+            loaded = AgentConfig.from_env()
+        self.assertIsNone(loaded.default_project)
+        registry = ActionRegistry(loaded)
+        with self.assertRaisesRegex(ValueError, "project selection is required"):
+            registry.select_available_project()
 
     def test_invalid_settings_never_fall_back_to_another_project(self):
         self.config.state_dir.mkdir()
@@ -37,7 +75,7 @@ class ProjectTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 AgentConfig.from_env()
 
-    def test_single_explicit_project_replaces_obsolete_legacy_default(self):
+    def test_stale_legacy_default_is_not_replaced_by_single_project(self):
         self.config.state_dir.mkdir()
         (self.config.state_dir / 'agent-settings.json').write_text(
             json.dumps({
@@ -57,7 +95,7 @@ class ProjectTests(unittest.TestCase):
             clear=False,
         ):
             loaded = AgentConfig.from_env()
-        self.assertEqual('salvador-lacerda-2d', loaded.default_project)
+        self.assertIsNone(loaded.default_project)
 
     def test_custom_companion_source_is_used(self):
         registry = ActionRegistry(replace(self.config, projects={'model': {
