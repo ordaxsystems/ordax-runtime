@@ -10,6 +10,7 @@ existente.
 | Responsabilidade | Owner canônico | Contrato |
 | --- | --- | --- |
 | Produto Forge, Core/Store, ferramentas de projeto, Tasks, Pages, claims e recibos de domínio | ordaxsystems/forge | Forge MCP / Forge App |
+| Forge App/Core (pin de compatibilidade no Runtime) | `ordaxsystems/forge` | `contracts/forge-app.lock.json` fixa `ordax.forge/1` com authority `none`; ? uma refer?ncia de contrato, n?o autoridade sobre estado, grants ou execu??o do Runtime. |
 | Host Windows, distribuição local stdio, Device Agent e capacidades locais | ordaxsystems/ordax-runtime | Forge MCP local / Runtime |
 | Transporte remoto Streamable HTTP, OAuth, grants, fila e auditoria | ordaxsystems/ordax-platform | Forge MCP remoto / Control Plane |
 | Interface portátil e assets do Studio | ordaxsystems/ordax-apps/apps/studio | Host Bridge / App SDK |
