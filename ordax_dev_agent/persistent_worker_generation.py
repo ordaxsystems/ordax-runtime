@@ -137,7 +137,7 @@ def _standalone_runtime_root() -> Path | None:
     if not local:
         return None
     base = Path(local)
-    install = base / "Programs" / "OrdaX MCP"
+    install = base / "Programs" / "Forge MCP"
     runtime = install / "runtime"
     if Path(sys.executable).resolve() != (runtime / "python.exe").resolve():
         return None
@@ -241,7 +241,7 @@ def installed_worker() -> tuple[Path, Path, str] | None:
     manifest_path = install / "product-manifest.json"
     _ordinary(manifest_path)
     manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
-    if manifest.get("product") != "OrdaX MCP" or manifest.get("schema") != "ordax.mcp-windows-candidate/1":
+    if manifest.get("product") != "Forge MCP" or manifest.get("schema") != "forge.mcp-windows/1":
         raise ValueError("persistent_worker_generation_product_mismatch")
     private = base / "OrdaX"
     private.mkdir(exist_ok=True)
@@ -385,7 +385,7 @@ def collect_installed_generations() -> dict:
         manifest_path = runtime.parent / "product-manifest.json"
         _ordinary(manifest_path)
         manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
-        if manifest.get("product") != "OrdaX MCP" or manifest.get("schema") != "ordax.mcp-windows-candidate/1":
+        if manifest.get("product") != "Forge MCP" or manifest.get("schema") != "forge.mcp-windows/1":
             raise ValueError("persistent_worker_gc_product_mismatch")
         descriptor = manifest.get("persistent_worker")
         _validate_descriptor(descriptor)

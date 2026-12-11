@@ -4,9 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ordax-runtime"
-# ORDAX Runtime versioning is independent from the portable ORDAX Studio app version.
-version = "0.4.9"
-description = "ORDAX provider-neutral Runtime and Windows host for projects, Git, preview, computer control and extensible adapters"
+# The Python distribution name remains an internal Runtime implementation detail; Forge MCP is the product identity.
+version = "0.5.0"
+description = "Forge MCP local stdio server and provider-neutral Runtime capabilities"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -24,15 +24,8 @@ desktop = [
 ]
 
 [project.scripts]
-# The one official Forge MCP entrypoint: local stdio, no login or remote auth.
+# The only published MCP/application entrypoint: local stdio, no login or remote auth.
 forge-mcp = "ordax_dev_agent.mcp_server:main"
-# Owner enrollment CLI remains a separate optional Runtime capability; Forge MCP does not call it.
-ordax-owner-grants = "ordax_dev_agent.owner_grants_cli:main"
-ordax-owner-device-connect = "ordax_dev_agent.owner_device_connect_cli:main"
-ordax-dev-agent = "ordax_dev_agent.main:main"
-ordax-device-agent = "ordax_device_agent.main:main"
-ordax-studio = "ordax_studio.cli:main"
-ordax-dev = "ordax_studio.product_web_desktop:main"
 
 [tool.setuptools.packages.find]
 include = ["mcp_blender_unity*", "ordax_core*", "ordax_studio*", "ordax_connector*", "ordax_dev_agent*", "ordax_device_agent*"]

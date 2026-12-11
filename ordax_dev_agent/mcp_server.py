@@ -9,6 +9,7 @@ import base64
 import json
 import time
 from pathlib import Path
+from dataclasses import replace
 
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ImageContent, TextContent
@@ -23,7 +24,16 @@ _registry: ActionRegistry | None = None
 def registry() -> ActionRegistry:
     global _registry
     if _registry is None:
-        _registry = ActionRegistry(AgentConfig.from_env())
+        # The official Forge MCP is local stdio only. Reuse the existing local
+        # Runtime policy/settings, but explicitly detach the legacy remote
+        # Product MCP endpoint and wake transport even if old settings or
+        # credentials remain on disk for rollback.
+        config = replace(
+            AgentConfig.from_env(),
+            product_mcp_url=None,
+            product_wake_enabled=False,
+        )
+        _registry = ActionRegistry(config)
     return _registry
 
 

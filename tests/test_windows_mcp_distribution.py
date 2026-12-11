@@ -167,7 +167,7 @@ class WindowsMcpDistributionTests(unittest.TestCase):
             "import ordax_dev_agent.main\n"
             "loaded = [name for name in sys.modules if "
             "name == 'ordax_studio' or name.startswith('ordax_studio.')]\n"
-            "assert product_mcp.mcp.name == 'Forge MCP', product_mcp.mcp.name\n"
+            "assert product_mcp.mcp.name == 'OrdaX MCP Remote (legacy)', product_mcp.mcp.name\n"
             "assert not loaded, loaded\n"
             "assert 'mcp_blender_unity.server' not in sys.modules\n"
         )
