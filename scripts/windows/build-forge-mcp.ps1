@@ -9,25 +9,28 @@ Set-StrictMode -Version Latest
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 
 # BuildTools is installed on the owner PC, but cl.exe is not globally on PATH.
-# Bootstrap the canonical x64 VS environment and re-enter this same script.
-if ($env:ORDAX_FORGE_MCP_VS_READY -ne "1") {
-    $vsWhere = "C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe"
-    if (-not (Test-Path -LiteralPath $vsWhere -PathType Leaf)) {
-        throw "Visual Studio Installer vswhere.exe is missing"
+# Import the canonical x64 VS developer environment into this PowerShell process.
+$vsWhere = "C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe"
+if (-not (Test-Path -LiteralPath $vsWhere -PathType Leaf)) {
+    throw "Visual Studio Installer vswhere.exe is missing"
+}
+$vsInstall = (& $vsWhere -latest -products "*" -property installationPath).Trim()
+if ($LASTEXITCODE -ne 0 -or -not $vsInstall) { throw "Visual Studio Build Tools installation was not found" }
+$vsDevCmd = Join-Path $vsInstall "Common7\Tools\VsDevCmd.bat"
+if (-not (Test-Path -LiteralPath $vsDevCmd -PathType Leaf)) { throw "Visual Studio VsDevCmd.bat is missing: $vsDevCmd" }
+$environmentCommand = 'call "' + $vsDevCmd + '" -arch=x64 -host_arch=x64 >nul && set'
+$environmentLines = @(& cmd.exe /d /c $environmentCommand)
+if ($LASTEXITCODE -ne 0) { throw "Visual Studio x64 developer environment initialization failed: $LASTEXITCODE" }
+foreach ($line in $environmentLines) {
+    $separator = $line.IndexOf('=')
+    if ($separator -le 0) { continue }
+    $name = $line.Substring(0,$separator)
+    if ($name -match '^[A-Za-z_][A-Za-z0-9_]*$') {
+        [Environment]::SetEnvironmentVariable($name,$line.Substring($separator + 1),'Process')
     }
-    $vsInstall = (& $vsWhere -latest -products "*" -property installationPath).Trim()
-    if ($LASTEXITCODE -ne 0 -or -not $vsInstall) { throw "Visual Studio Build Tools installation was not found" }
-    $vsDevCmd = Join-Path $vsInstall "Common7\Tools\VsDevCmd.bat"
-    if (-not (Test-Path -LiteralPath $vsDevCmd -PathType Leaf)) { throw "Visual Studio VsDevCmd.bat is missing: $vsDevCmd" }
-
-    $childArgs = @("-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",('"' + $PSCommandPath + '"'),
-                   "-PythonVersion",$PythonVersion,"-InnoCompilerPath",('"' + $InnoCompilerPath + '"'))
-    if ($OutputDirectory) { $childArgs += @("-OutputDirectory",('"' + $OutputDirectory + '"')) }
-    $quotedArgs = ($childArgs | ForEach-Object { if ($_ -match '^".*"$') { $_ } else { '"' + $_.Replace('"','""') + '"' } }) -join " "
-    $bootstrapCommand = 'call "' + $vsDevCmd + '" -arch=x64 -host_arch=x64 && set ORDAX_FORGE_MCP_VS_READY=1 && powershell.exe ' + $quotedArgs
-    & cmd.exe /d /c $bootstrapCommand
-    if ($LASTEXITCODE -ne 0) { throw "Forge MCP Visual Studio environment build failed: $LASTEXITCODE" }
-    return
+}
+if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
+    throw "Visual Studio x64 developer environment did not expose cl.exe"
 }
 
 $sourceCommit = (& git -C $root rev-parse HEAD).Trim()
