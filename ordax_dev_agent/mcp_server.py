@@ -726,9 +726,9 @@ def session_context(project: str) -> dict:
 
 @mcp.tool()
 def session_resume(project: str | None = None) -> dict:
-    """Resume a persistent Forge session using the active or configured project."""
+    """Resume the explicit project, or the active project for this continuation only."""
     agent = registry()
-    selected = agent.select_available_project(project)
+    selected = agent.select_available_project(project, allow_active=True)
     result = agent.execute("session.resume", {"project": selected})
     return {"ok": result.ok, "summary": result.summary, "data": result.data}
 

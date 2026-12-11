@@ -576,8 +576,13 @@ class ActionRegistry(
     def adapter_contracts(self) -> dict[str, Any]:
         return adapter_contract_catalog(self._adapter_contracts)
 
-    def select_available_project(self, requested: str | None = None) -> str:
-        """Resolve one usable project consistently across CLI, MCP and desktop clients."""
+    def select_available_project(
+        self,
+        requested: str | None = None,
+        *,
+        allow_active: bool = False,
+    ) -> str:
+        """Resolve a request-selected project; active reuse is opt-in for continuation."""
         if requested:
             if requested not in self.projects:
                 raise ValueError(f"project not registered: {requested}")
@@ -586,10 +591,11 @@ class ActionRegistry(
                 raise FileNotFoundError(f"Project directory not found: {project.root}")
             return requested
 
-        active = self._memory_store_instance().active_project()
-        active_name = str(active.get("name") or "") if active else ""
-        if active_name in self.projects and self.projects[active_name].root.is_dir():
-            return active_name
+        if allow_active:
+            active = self._memory_store_instance().active_project()
+            active_name = str(active.get("name") or "") if active else ""
+            if active_name in self.projects and self.projects[active_name].root.is_dir():
+                return active_name
 
         default = self.config.default_project
         if default in self.projects and self.projects[default].root.is_dir():

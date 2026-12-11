@@ -399,7 +399,9 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual("cidade-morta", result.data["active_project"])
         self.assertFalse(result.data["git_initialized"])
         self.assertIn("cidade-morta", registry.projects)
-        self.assertEqual("cidade-morta", registry.select_available_project())
+        with self.assertRaisesRegex(ValueError, "project selection is required"):
+            registry.select_available_project()
+        self.assertEqual("cidade-morta", registry.select_available_project(allow_active=True))
 
         settings = json.loads((state / "agent-settings.json").read_text(encoding="utf-8"))
         self.assertEqual(str(target.resolve()), settings["projects"]["cidade-morta"]["path"])

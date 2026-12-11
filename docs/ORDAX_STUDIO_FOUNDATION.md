@@ -238,7 +238,7 @@ Essas operacoes rodam fora da thread da interface para que inicializacao ou recu
 
 ## Retomada automatica
 
-Ao abrir a shell desktop, o Studio restaura um projeto ativo somente quando a sessão representa continuidade inequívoca. Um default_project explícito pode ser usado quando configurado pelo usuário. Sem um projeto resolvido, a interface permanece na seleção/descoberta; nunca escolhe o primeiro projeto local por ordem de catálogo.
+Ao abrir a shell desktop, o Studio n?o reutiliza o ?ltimo projeto ativo como sele??o impl?cita. Usa apenas um projeto indicado explicitamente na inicializa??o ou um default configurado pelo usu?rio; sem isso, abre no cat?logo/estado de sele??o e aguarda a escolha. Nunca escolhe o primeiro projeto local por ordem de cat?logo.
 
 Isso faz com que fechar e reabrir o aplicativo nao zere o trabalho: a nova sessao reaproveita memorias, tarefas e ultimo checkpoint, captura o Git atual e encerra logicamente qualquer sessao global anterior ainda aberta.
 
@@ -248,7 +248,7 @@ O Studio expõe `agent.project_health` no ActionRegistry e `project_health` no M
 
 O diagnóstico agrega memória persistente, estado Git e adapters habilitados. Cada adapter informa estados como `ready`, `update_required`, `stale`, `offline` ou `disabled`; o projeto passa a `attention` quando uma integração habilitada requer intervenção.
 
-CLI, desktop e MCP usam a mesma regra select_available_project: projeto explícito válido; projeto ativo persistido apenas para continuidade inequívoca; default explicitamente escolhido pelo usuário. Não há fallback para o primeiro projeto registrado. Se nenhum desses contextos resolver um projeto, a operação exige seleção pela solicitação do usuário.
+CLI, desktop e MCP exigem o projeto identificado pela solicita??o ou um default configurado explicitamente pelo usu?rio. A sele??o normal nunca l? o ?ltimo projeto ativo como fallback. Somente a opera??o dedicada session_resume pode reutilizar o projeto ativo persistido, pois a pr?pria chamada declara continuidade. Se nenhum desses contextos resolver o projeto, o agente pede identifica??o antes de executar.
 
 ## Painel inicial
 
