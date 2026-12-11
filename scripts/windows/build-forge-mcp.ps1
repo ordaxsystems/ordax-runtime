@@ -7,6 +7,29 @@ param(
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+
+# BuildTools is installed on the owner PC, but cl.exe is not globally on PATH.
+# Bootstrap the canonical x64 VS environment and re-enter this same script.
+if ($env:ORDAX_FORGE_MCP_VS_READY -ne "1") {
+    $vsWhere = "C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe"
+    if (-not (Test-Path -LiteralPath $vsWhere -PathType Leaf)) {
+        throw "Visual Studio Installer vswhere.exe is missing"
+    }
+    $vsInstall = (& $vsWhere -latest -products "*" -property installationPath).Trim()
+    if ($LASTEXITCODE -ne 0 -or -not $vsInstall) { throw "Visual Studio Build Tools installation was not found" }
+    $vsDevCmd = Join-Path $vsInstall "Common7\Tools\VsDevCmd.bat"
+    if (-not (Test-Path -LiteralPath $vsDevCmd -PathType Leaf)) { throw "Visual Studio VsDevCmd.bat is missing: $vsDevCmd" }
+
+    $childArgs = @("-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",('"' + $PSCommandPath + '"'),
+                   "-PythonVersion",$PythonVersion,"-InnoCompilerPath",('"' + $InnoCompilerPath + '"'))
+    if ($OutputDirectory) { $childArgs += @("-OutputDirectory",('"' + $OutputDirectory + '"')) }
+    $quotedArgs = ($childArgs | ForEach-Object { if ($_ -match '^".*"$') { $_ } else { '"' + $_.Replace('"','""') + '"' } }) -join " "
+    $bootstrapCommand = 'call "' + $vsDevCmd + '" -arch=x64 -host_arch=x64 && set ORDAX_FORGE_MCP_VS_READY=1 && powershell.exe ' + $quotedArgs
+    & cmd.exe /d /c $bootstrapCommand
+    if ($LASTEXITCODE -ne 0) { throw "Forge MCP Visual Studio environment build failed: $LASTEXITCODE" }
+    return
+}
+
 $sourceCommit = (& git -C $root rev-parse HEAD).Trim()
 if ($LASTEXITCODE -ne 0 -or $sourceCommit -cnotmatch '^[0-9a-f]{40}$') { throw "Forge MCP source commit required" }
 $dirty = @(& git -C $root status --porcelain --untracked-files=all)
