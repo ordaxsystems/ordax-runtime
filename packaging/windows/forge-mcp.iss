@@ -39,21 +39,29 @@ VersionInfoDescription=Forge MCP local stdio Runtime
 [Files]
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+[Icons]
+Name: "{group}\Forge MCP - Guia"; Filename: "{sys}\notepad.exe"; Parameters: """{app}\docs\FORGE-MCP.md"""; WorkingDir: "{app}"
+Name: "{group}\Forge MCP - Configuracao"; Filename: "{sys}\notepad.exe"; Parameters: """{app}\config\forge-mcp.client.json"""; WorkingDir: "{app}"
+Name: "{userdesktop}\Forge MCP"; Filename: "{sys}\notepad.exe"; Parameters: """{app}\docs\FORGE-MCP.md"""; WorkingDir: "{app}"
+
 [Code]
-function RunMigration(): Boolean;
+function RunInstalledSmoke(): Boolean;
 var
   Code: Integer;
+  PythonExe: String;
   Script: String;
+  Launcher: String;
   Params: String;
 begin
-  Script := ExpandConstant('{app}\scripts\migrate-forge-mcp.ps1');
-  Params := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + Script + '" -NewRoot "' + ExpandConstant('{app}') + '"';
+  PythonExe := ExpandConstant('{app}\runtime\python.exe');
+  Script := ExpandConstant('{app}\scripts\mcp_smoke.py');
+  Launcher := ExpandConstant('{app}\forge-mcp.exe');
+  Params := '-B "' + Script + '" --launcher "' + Launcher + '"';
   Code := -1;
-  Result := FileExists(Script) and Exec(
-    ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-    Params, ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code);
+  Result := FileExists(PythonExe) and FileExists(Script) and FileExists(Launcher) and Exec(
+    PythonExe, Params, ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code);
   Result := Result and (Code = 0);
-  if not Result then Log('FORGE_MCP_MIGRATION_FAILED exit=' + IntToStr(Code));
+  if not Result then Log('FORGE_MCP_INSTALLED_STDIO_SMOKE_FAILED exit=' + IntToStr(Code));
 end;
 
 function InitializeSetup(): Boolean;
@@ -65,9 +73,12 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
+  // Phase 1 only: install and prove the new stdio server. Keep the old
+  // Runtime task and old shortcuts untouched until the separate migration
+  // preflight succeeds after the owner has validated this installation.
   if CurStep = ssPostInstall then
-    if not RunMigration() then
-      RaiseException('Forge MCP validation or migration failed. The previous installation was preserved; inspect the setup log and migration receipt.');
+    if not RunInstalledSmoke() then
+      RaiseException('Forge MCP installed stdio validation failed. The previous installation, task and shortcuts were not changed.');
 end;
 
 function InitializeUninstall(): Boolean;

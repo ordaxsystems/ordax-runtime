@@ -17,7 +17,9 @@ A entrada oficial é o servidor **local stdio**, iniciado pelo executável `forg
 
 O instalador oficial é produzido por `scripts/windows/build-forge-mcp.ps1` e `packaging/windows/forge-mcp.iss`. Ele usa Python embutido com hash verificado, dependências Windows com versões fixadas em `packaging/windows/forge-mcp-requirements.lock.txt`, empacota apenas o entrypoint local, e compila `forge-mcp.exe` como um forwarder stdio que herda stdin/stdout/stderr do host MCP. O forwarder encerra apenas o servidor stdio quando o host fecha; processos persistentes iniciados pelo Runtime saem do job de vida do launcher e mantêm seus recibos/gerações.
 
-O instalador gera `config/forge-mcp.client.json` com o caminho absoluto do executável instalado. A configuração de referência para ambientes onde `forge-mcp` já está no PATH está em `config/forge-mcp.example.json`.
+O instalador gera `config/forge-mcp.client.json` com o caminho absoluto do executável instalado, cria os novos atalhos Forge MCP e executa um smoke test stdio usando os arquivos já instalados. **A fase de instalação não migra nem remove a tarefa antiga e não apaga os atalhos antigos.** Isso permite validar a nova instalação antes da troca. A configuração de referência para ambientes onde `forge-mcp` já está no PATH está em `config/forge-mcp.example.json`.
+
+Depois de validar a instalação, a migração é uma etapa separada: execute `scripts/migrate-forge-mcp.ps1 -NewRoot "{app}"` em PowerShell. Ela faz preflight do Runtime antigo e só então remove a tarefa e os atalhos antigos. Se o preflight falhar, a tarefa antiga, a instalação antiga e os atalhos antigos permanecem como estavam; não apague recibos de processo manualmente.
 
 **Não há tarefa agendada para o novo MCP.** O transporte stdio precisa ser iniciado pelo host MCP que possui os pipes de entrada/saída. Um processo iniciado pelo Task Scheduler não teria o cliente conectado e não seria um servidor MCP utilizável. A antiga tarefa `OrdaX MCP` iniciava `ORDAX Runtime.exe`, que por sua vez iniciava `ordax_device_agent.main` e o transporte remoto autenticado; ela não pode ser renomeada e mantida sem misturar as duas arquiteturas. A migração valida o Forge MCP, encerra e remove essa tarefa antiga e não cria uma tarefa substituta.
 
@@ -30,10 +32,11 @@ Os atalhos Windows passam a abrir o guia e a configuração do Forge MCP; não t
 1. verifica o manifesto antigo e a tarefa que realmente aponta para o lifecycle antigo;
 2. verifica a tarefa de atualização e exige que seu journal esteja `committed` e corresponda ao commit instalado;
 3. registra e preserva journals históricos `recovery-required`; bloqueia journals ativos `staged`/`applying` e esquemas desconhecidos;
-4. executa primeiro o preflight e depois o quiesce verificado do Runtime antigo, preservando workers persistentes elegíveis;
-5. compara hashes das configurações, do token antigo preservado, dos recibos de processo e das gerações persistentes antes/depois;
-6. remove as tarefas antigas e os atalhos que apontavam para a instalação antiga; cria e verifica os atalhos Forge MCP;
-7. grava um recibo em `%LOCALAPPDATA%/OrdaX/migrations/forge-mcp/` com hashes, transações, journals preservados e resultado da migração.
+4. bloqueia receipts `starting` com `worker_generation` mas sem identidade de manager/child (`ORDAX_UPGRADE_WORKER_LAUNCH_IN_PROGRESS`); eles precisam ser reconciliados pela autoridade do Runtime, nunca apagados ou alterados manualmente;
+5. executa primeiro o preflight e depois o quiesce verificado do Runtime antigo, preservando workers persistentes elegíveis;
+6. compara hashes das configurações, do token antigo preservado, dos recibos de processo e das gerações persistentes antes/depois;
+7. remove as tarefas antigas e os atalhos que apontavam para a instalação antiga; cria e verifica os atalhos Forge MCP;
+8. grava um recibo em `%LOCALAPPDATA%/OrdaX/migrations/forge-mcp/` com hashes, transações, journals preservados e resultado da migração.
 
 O token antigo pode permanecer no diretório de estado para rollback, mas o Forge MCP local não o usa. Nenhum diretório de estado em `%LOCALAPPDATA%/OrdaX` é movido ou removido.
 

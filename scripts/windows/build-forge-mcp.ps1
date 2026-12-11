@@ -110,7 +110,7 @@ if ($LASTEXITCODE -ne 0) { throw "Forge MCP local-only package pruning failed" }
 # stdin/stdout/stderr and launches only the local Python module.
 $launcher = Join-Path $stage "forge-mcp.exe"
 $launcherObject = Join-Path $build "forge_mcp_launcher.obj"
-& cl.exe /nologo /O2 /W4 /DUNICODE /D_UNICODE "/Fo:$launcherObject" "/Fe:$launcher" (Join-Path $root "packaging\windows\forge_mcp_launcher.c") /link /SUBSYSTEM:CONSOLE
+& cl.exe /nologo /O2 /W4 /MT /DUNICODE /D_UNICODE "/Fo:$launcherObject" "/Fe:$launcher" (Join-Path $root "packaging\windows\forge_mcp_launcher.c") /link /SUBSYSTEM:CONSOLE
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $launcher -PathType Leaf)) { throw "Forge MCP stdio launcher compilation failed" }
 
 # Package only the local stdio server and the existing Runtime capabilities.
@@ -153,8 +153,15 @@ $manifest | ConvertTo-Json -Depth 9 | Set-Content (Join-Path $stage "product-man
 & $privatePython -B (Join-Path $stage "scripts\mcp_smoke.py") --launcher $launcher
 if ($LASTEXITCODE -ne 0) { throw "Staged Forge MCP stdio smoke test failed" }
 
+# Runtime imports above create bytecode caches; keep the redistributable deterministic.
+Get-ChildItem -LiteralPath $runtime -Directory -Filter "__pycache__" -Recurse -Force |
+    Remove-Item -Recurse -Force
+Get-ChildItem -LiteralPath $runtime -File -Recurse -Force |
+    Where-Object { $_.Extension -in @(".pyc",".pyo") } |
+    Remove-Item -Force
+
 $installerVersion = $packageVersion.Trim()
-& $InnoCompilerPath "/DStageDir=$stage" "/DAppVersion=$installerVersion" "/DOutputDir=$OutputDirectory" (Join-Path $root "packaging\windows\forge-mcp.iss")
+& $InnoCompilerPath /Qp "/DStageDir=$stage" "/DAppVersion=$installerVersion" "/DOutputDir=$OutputDirectory" (Join-Path $root "packaging\windows\forge-mcp.iss")
 if ($LASTEXITCODE -ne 0) { throw "Forge MCP Inno Setup compilation failed" }
 $installer = Join-Path $OutputDirectory "Forge-MCP-Setup-$installerVersion-x64.exe"
 if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) { throw "Forge MCP installer artifact missing" }
