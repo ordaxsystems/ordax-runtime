@@ -10,7 +10,7 @@ A mudança não reativa o antigo produto/repositório Forge. Não cria segundo R
 
 | Verificação | Resultado |
 |---|---|
-| Forge MCP 0.5.0 instalado | Aprovado |
+| Forge MCP 0.5.1 instalado | Aprovado |
 | Transporte local stdio | Aprovado |
 | Autenticação / OAuth exigidos pelo MCP local | Nenhum |
 | Endpoint remoto na configuração local | Nulo |

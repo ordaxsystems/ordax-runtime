@@ -31,7 +31,7 @@ O build prepara Python privado, instala dependências a partir do lock, remove m
 
 Instalação validada no computador de desenvolvimento em 11/12/2026:
 
-- produto: Forge MCP 0.5.0;
+- produto: Forge MCP 0.5.1;
 - diretório: `%LOCALAPPDATA%\Programs\Forge MCP`;
 - executável: `forge-mcp.exe`;
 - configuração de cliente gerada: `config\forge-mcp.client.json`;
@@ -64,7 +64,7 @@ Em 11/12/2026, a migração física foi concluída e verificada:
 - tarefas agendadas antigas `OrdaX MCP` e `OrdaX MCP Verified Upgrade`: ausentes;
 - instalação antiga em `%LOCALAPPDATA%\Programs\OrdaX MCP`: ausente;
 - atalhos antigos: ausentes;
-- instalação Forge MCP 0.5.0: presente e smoke test aprovado;
+- instalação Forge MCP 0.5.1: presente e smoke test aprovado;
 - diretório de dados compartilhados do Forge e memória do Runtime: preservados.
 
 Nove journals antigos `recovery-required` e três receipts de processos sem identidade de processo verificável foram arquivados, não apagados nem editados, em:
