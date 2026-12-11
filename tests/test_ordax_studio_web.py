@@ -65,6 +65,32 @@ class OrdaxStudioWebTests(unittest.TestCase):
                     updated["data"]["continuity"]["open_tasks"][-1]["title"],
                 )
 
+    def test_studio_starts_without_reusing_a_previous_active_project(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = root / "project"
+            project.mkdir()
+            (root / "agent-settings.json").write_text(json.dumps({
+                "projects": {"demo": {"path": str(project), "apps": []}},
+            }), encoding="utf-8")
+            env = {
+                "ORDAX_AGENT_STATE_DIR": str(root),
+                "ORDAX_MEMORY_DB": str(root / "memory.db"),
+            }
+            with patch.dict(os.environ, env, clear=False):
+                previous = StudioApi()
+                previous.store.set_active_project("demo", project)
+
+                current = StudioApi()
+                self.assertIsNone(current._project)
+                boot = current.bootstrap()
+                self.assertIsNone(boot["project"])
+                self.assertEqual(["demo"], [item["slug"] for item in boot["projects"]])
+
+                selected = current.select_project("demo")
+                self.assertTrue(selected["ok"], selected)
+                self.assertEqual("demo", selected["data"]["project"]["slug"])
+
     def test_blender_bootstrap_exposes_typed_modeling_capabilities(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

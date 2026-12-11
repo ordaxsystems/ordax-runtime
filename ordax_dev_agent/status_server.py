@@ -170,8 +170,8 @@ async function refresh() {
         ({execution_seconds:'Execução', upload_seconds:'Envio', report_seconds:'Confirmação', total_seconds:'Total'}[key] || key)
         + ': ' + value + 's').join(' · ');
     const live = s.live_apps || {};
-    const defaultProject = s.default_project || Object.keys(live)[0];
-    const appLive = defaultProject ? (live[defaultProject] || {}) : {};
+    const selectedProject = s.active_project || s.default_project || null;
+    const appLive = selectedProject ? (live[selectedProject] || {}) : {};
 
     const unity = appLive.unity || {};
     const unityPresence = unity.presence || {};

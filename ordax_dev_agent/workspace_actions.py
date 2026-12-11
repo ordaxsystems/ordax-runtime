@@ -113,7 +113,7 @@ class WorkspaceActions:
     def _workspace_root(self) -> Path:
         configured = self.config.workspace_root
         if configured is None:
-            return self.config.hordax_path.resolve().parent
+            return (Path.home() / "Documents" / "GitHub").resolve()
         return Path(configured).expanduser().resolve()
 
     def workspace_repository_catalog(self, payload: dict[str, Any]) -> ActionResult:
@@ -278,7 +278,7 @@ class WorkspaceActions:
             return ActionResult(False, "apps must be a list containing only blender/unity")
         apps = list(dict.fromkeys(apps))
 
-        set_default = payload.get("set_default", True)
+        set_default = payload.get("set_default", False)
         git_init = payload.get("git_init", True)
         readme = payload.get("readme", True)
         for field_name, value in (
@@ -622,9 +622,16 @@ class WorkspaceActions:
         if not isinstance(rebuild_cache, bool):
             return ActionResult(False, "rebuild_cache must be boolean")
 
+        legacy_archive_root = self.config.hordax_path
+        if legacy_archive_root is None:
+            return ActionResult(
+                False,
+                "legacy HORDAX archive source is not configured; this migration-only action is unavailable",
+            )
+        legacy_archive_root = legacy_archive_root.resolve()
         source = project.root.resolve()
-        if source == self.config.hordax_path.resolve() or source.is_relative_to(self.config.hordax_path.resolve()):
-            return ActionResult(False, "refusing to archive HORDAX-game into itself")
+        if source == legacy_archive_root or source.is_relative_to(legacy_archive_root):
+            return ActionResult(False, "refusing to archive the legacy HORDAX source into itself")
 
         raw_include_paths = payload.get("include_paths")
         include_paths: list[Path] | None = None
@@ -675,7 +682,7 @@ class WorkspaceActions:
                 )
 
         origin = _run(
-            ["git", "-C", str(self.config.hordax_path), "remote", "get-url", "origin"],
+            ["git", "-C", str(legacy_archive_root), "remote", "get-url", "origin"],
             timeout=30,
         )
         if not origin.ok:

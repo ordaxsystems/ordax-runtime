@@ -372,17 +372,9 @@ def _configure(
         effective_home = home or Path.home()
         migrate_legacy_bridge_path(settings, state=state, home=effective_home)
 
-        projects = settings.setdefault("projects", {})
-        root = effective_home / "Documents" / "github"
-        for slug in ("cerco-no-interior-mvp", "dioramas-biblicos"):
-            if (root / slug).is_dir() and slug not in projects:
-                projects[slug] = {
-                    "path": str(root / slug),
-                    "apps": ["blender"],
-                    "blender": {"scripts_dir": "automation/blender"},
-                }
-        if settings.get("default_project") not in projects and projects:
-            settings["default_project"] = next(iter(projects))
+        # Device enrollment establishes device identity only. Project discovery
+        # and registration are request-scoped; never scan known folders or choose
+        # a default project during account/device setup. Preserve existing entries.
 
         atomic_json(settings_path, settings)
         return {

@@ -109,7 +109,8 @@ class SetupTests(unittest.TestCase):
         self.assertEqual("https://control.example", settings["product_mcp_url"])
         self.assertNotIn("control_plane_url", settings)
         self.assertEqual(self.device, settings["device_id"])
-        self.assertIn("cerco-no-interior-mvp", settings["projects"])
+        self.assertEqual({}, settings.get("projects", {}))
+        self.assertNotIn("default_project", settings)
         self.assertEqual("/v3/device/setup", self.last_request_path)
 
     def test_explicit_device_kind_and_channel_reach_enrollment(self):

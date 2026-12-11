@@ -42,10 +42,25 @@ class StudioApi:
         self.agent = agent or ActionRegistry(AgentConfig.from_env())
         self.store = self.agent._memory_store_instance()
         self.orchestrator = OrchestratorStore(self.store.db_path)
-        # Keep one usable project for diagnostics/API compatibility, but do not
-        # mutate the user's persisted active project merely by opening Studio.
-        self.project = self.agent.select_available_project()
+        # Opening Studio is not a project-selection signal. A persisted active
+        # project belongs to the previous context; only an explicit request or
+        # a user-selected default may establish the initial project here.
+        requested = str(os.environ.get("ORDAX_STUDIO_OPEN_PROJECT") or "").strip()
+        try:
+            self._project: str | None = self.agent.select_available_project(requested or None)
+        except ValueError:
+            self._project = None
         self.session_id: int | None = None
+
+    @property
+    def project(self) -> str:
+        if self._project is None:
+            raise ValueError("select a project identified by the user's request before using project tools")
+        return self._project
+
+    @project.setter
+    def project(self, slug: str) -> None:
+        self._project = slug
 
     @staticmethod
     def _result(result) -> dict[str, Any]:
@@ -93,6 +108,19 @@ class StudioApi:
             self.session_id = int(resumed.data["session_id"])
 
     def bootstrap(self) -> dict[str, Any]:
+        # Studio must remain usable before the first project has been registered
+        # or selected. The project catalog is the landing state, not a default.
+        if self._project is None:
+            return {
+                "product": APP_NAME,
+                "project": None,
+                "projects": [self._project_card(item) for item in self.agent.projects.values()],
+                "session_id": None,
+                "memory": {"memories": [], "tasks": [], "checkpoints": []},
+                "preview": {"ok": False, "summary": "Selecione um projeto para abrir o preview", "data": {}},
+                "health": {"ok": False, "summary": "Selecione um projeto para consultar a sa?de", "data": {}},
+                "modeling": {"ok": True, "data": None},
+            }
         # bootstrap means a caller is actually entering this project context.
         if self.session_id is None:
             self._activate(self.project)

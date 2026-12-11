@@ -46,7 +46,7 @@ PRODUCT_MCP_TOOLS: tuple[ProductMcpToolSpec, ...] = (
     ProductMcpToolSpec(
         name="projects_list",
         action="projects.list",
-        description="List granted projects. Use this first when the user wants to continue/resume work but the target project is not yet known.",
+        description="List authorized project candidates. Match the user request to an exact project; if it remains ambiguous, ask before any project-scoped action. Never select the first item automatically.",
     ),
     ProductMcpToolSpec(
         name="project_create",

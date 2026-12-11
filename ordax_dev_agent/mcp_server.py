@@ -87,7 +87,7 @@ def project_create(
     slug: str,
     name: str = "",
     apps: list[str] | None = None,
-    set_default: bool = True,
+    set_default: bool = False,
     git_init: bool = True,
     readme: bool = True,
 ) -> dict:
@@ -726,9 +726,9 @@ def session_context(project: str) -> dict:
 
 @mcp.tool()
 def session_resume(project: str | None = None) -> dict:
-    """Resume a persistent Forge session using the active or configured project."""
+    """Resume the explicit project, or the active project for this continuation only."""
     agent = registry()
-    selected = agent.select_available_project(project)
+    selected = agent.select_available_project(project, allow_active=True)
     result = agent.execute("session.resume", {"project": selected})
     return {"ok": result.ok, "summary": result.summary, "data": result.data}
 

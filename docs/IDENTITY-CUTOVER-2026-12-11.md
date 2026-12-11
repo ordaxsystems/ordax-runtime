@@ -4,7 +4,7 @@
 
 Forge MCP é a única identidade de produto para a entrada MCP do Runtime. O nome OrdaX permanece no repositório, nos módulos internos e em componentes do Runtime quando identifica ownership técnico real; não deve permanecer como nome de uma segunda distribuição MCP ativa.
 
-A mudança não reativa o antigo produto/repositório Forge. Não cria segundo Runtime, segundo banco, segundo catálogo ou nova autoridade de conta.
+O repositório ordaxsystems/forge continua ativo como owner canônico do produto Forge, Core/Store, ferramentas e estado de projeto, conforme ordax-os/docs/contracts/repository-ownership.json. O corte de identidade não o descontinua nem transfere seu ownership ao Runtime. Não cria segundo Runtime, banco, catálogo, Worker ou autoridade de conta.
 
 ## Estado validado no computador DESKTOP-4UFL03B
 
@@ -25,9 +25,19 @@ A mudança não reativa o antigo produto/repositório Forge. Não cria segundo R
 
 O CLI do Codex confirmou o servidor stdio habilitado, mas a sessão Codex já aberta ainda precisa ser recarregada e uma ferramenta precisa ser invocada pela sessão para comprovar o ciclo completo host → stdio → ferramenta.
 
+## Transportes e ownership
+
+- Produto apresentado ao usuário: **Forge MCP**.
+- Local Windows: stdio, sem login/OAuth, distribuído pelo Runtime.
+- Remoto ChatGPT: Streamable HTTP + OAuth 2.1 em https://mcp.ordax.com.br/mcp, dono Platform.
+- Ferramentas/Core/Tasks/Pages de projeto: dono Forge.
+- Worker técnico existente: ordax-mcp; não criar segundo Worker ou endpoint.
+
+A implantação da identidade remota é independente da instalação stdio. A PR Platform #503 foi encerrada sem merge porque o probe real do PostgreSQL/Hyperdrive não passou; portanto, este registro do corte local não é prova de corte remoto em produção.
+
 ## Repositório e distribuição
 
-A branch de trabalho é `feat/forge-mcp-identity`, commit de referência inicial `f30a5b670f364c34cede5dde8461bb4fb1f780ea`. A branch estava limpa na auditoria inicial e ainda não havia sido publicada.
+A branch feat/forge-mcp-identity e o commit inicial f30a5b670f364c34cede5dde8461bb4fb1f780ea são proveniência histórica da preparação local, não uma branch operacional vigente. O repositório de trabalho canônico permanece ordaxsystems/ordax-runtime:main.
 
 A entrada de pacote Python publicada pelo projeto é somente `forge-mcp`. O pacote Windows Forge MCP exclui módulos de transporte remoto legado e não inclui entrypoint de segundo produto.
 

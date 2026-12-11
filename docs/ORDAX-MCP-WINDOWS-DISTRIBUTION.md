@@ -1,4 +1,5 @@
 # Histórico: distribuição Windows do antigo OrdaX MCP (superado pelo Forge MCP)
+> **HISTORICAL ARCHIVE - DO NOT EXECUTE THESE PROCEDURES.** The old Windows OrdaX MCP distribution was replaced by **Forge MCP 0.5.1 local stdio**, without a Windows service or scheduled task. The public remote transport is also Forge MCP, at the existing Platform endpoint https://mcp.ordax.com.br/mcp with OAuth 2.1; the Worker slug remains ordax-mcp. This file preserves installation/upgrade evidence from the retired distribution and is not a current procedure. Use FORGE-MCP.md for the current contract.
 
 > **Documento histórico, não é a configuração vigente.** A decisão de 11/12/2026 estabelece Forge MCP como identidade única e o servidor local stdio sem login como entrada oficial. Não usar os exemplos de OAuth, tokens, endpoint remoto ou identidade `ordax-mcp` abaixo para novas instalações. A referência atual é [FORGE-MCP.md](FORGE-MCP.md). Os detalhes abaixo permanecem apenas como histórico técnico da instalação anterior e não autorizam reativar o antigo Forge nem manter dois produtos.
 

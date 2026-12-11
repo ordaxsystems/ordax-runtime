@@ -38,7 +38,7 @@ class AgentConfig:
     poll_seconds: float
     state_dir: Path
     agent_repo_path: Path
-    hordax_path: Path
+    hordax_path: Path | None
     bridge_path: Path
     projects: dict | None = None
     default_project: str | None = None
@@ -116,12 +116,17 @@ class AgentConfig:
             "ORDAX_CONTROL_PLANE_PROTOCOL",
             settings.get("control_plane_protocol", "cloudflare-v3"),
         )
+        # The legacy HORDAX archive source is optional and must be explicitly
+        # configured. It is not a default project or workspace root.
         hordax_path_value = (
             os.environ.get("ORDAX_HORDAX_PATH")
             or settings.get("hordax_path")
         )
-        if not hordax_path_value:
-            hordax_path_value = Path.home() / "Documents" / "github" / "HORDAX-game"
+        workspace_root_value = (
+            os.environ.get("ORDAX_WORKSPACE_ROOT")
+            or settings.get("workspace_root")
+            or (Path.home() / "Documents" / "GitHub")
+        )
         if str(protocol).strip().lower() != "cloudflare-v3":
             raise ValueError(f"Unsupported control-plane protocol: {protocol}")
 
@@ -163,7 +168,7 @@ class AgentConfig:
                     settings.get("agent_repo_path", state_dir / "src"),
                 )
             ),
-            hordax_path=Path(hordax_path_value),
+            hordax_path=(Path(hordax_path_value).expanduser().resolve() if hordax_path_value else None),
             bridge_path=Path(
                 os.environ.get(
                     "ORDAX_BRIDGE_PATH",
@@ -180,11 +185,7 @@ class AgentConfig:
                     or settings.get("os_source_root")
                 )) else None
             ),
-            workspace_root=Path(
-                os.environ.get("ORDAX_WORKSPACE_ROOT")
-                or settings.get("workspace_root")
-                or str(Path(hordax_path_value).expanduser().resolve().parent)
-            ).expanduser().resolve(),
+            workspace_root=Path(workspace_root_value).expanduser().resolve(),
         )
 
     def public_status(self) -> dict:
@@ -193,9 +194,9 @@ class AgentConfig:
             "poll_seconds": self.poll_seconds,
             "state_dir": str(self.state_dir),
             "agent_repo_path": str(self.agent_repo_path),
-            "hordax_path": str(self.hordax_path),
+            "hordax_path": str(self.hordax_path) if self.hordax_path else None,
             "bridge_path": str(self.bridge_path),
-            "workspace_root": str((self.workspace_root or self.hordax_path.parent).resolve()),
+            "workspace_root": str((self.workspace_root or (Path.home() / "Documents" / "GitHub")).resolve()),
             "product_mcp_url_configured": bool(self.product_mcp_url),
             "product_mcp_url": self.product_mcp_url,
             "control_plane_protocol": self.control_plane_protocol,

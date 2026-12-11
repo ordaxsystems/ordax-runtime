@@ -2,9 +2,11 @@
 
 ## Identidade e arquitetura vigente
 
-**Forge MCP é a identidade única do produto MCP e sua entrada oficial.** No Windows, o host MCP inicia o executável local `forge-mcp.exe` por transporte **stdio**. O comando de desenvolvimento é `forge-mcp`.
+**Forge MCP é a identidade única de produto**, tanto para o acesso local quanto para o remoto. Neste repositório, o Runtime fornece o host Windows, o executável local forge-mcp.exe, o transporte **stdio** e as capacidades do dispositivo. O comando de desenvolvimento é forge-mcp.
 
-O Runtime deste repositório é a implementação interna que fornece ferramentas e capacidades ao Forge MCP. Não é um segundo produto MCP. Esta decisão reaproveita o Runtime e as capacidades que antes eram expostas sob a identidade OrdaX MCP; não reativa o antigo produto/repositório Forge descontinuado, não cria outro catálogo e não cria outro banco.
+O ownership é dividido sem duplicação: ordaxsystems/forge é dono do produto Forge, Core/Store, semântica e catálogo de ferramentas de projeto (Tasks, Pages, claims e recibos de domínio); ordaxsystems/ordax-runtime é dono do host local, distribuição Windows stdio, Device Agent e execução das capacidades locais; ordaxsystems/ordax-platform é dono do transporte remoto Streamable HTTP, OAuth, grants, fila e auditoria. Essa divisão segue ordax-os/docs/contracts/repository-ownership.json. O repositório Forge continua ativo e canônico; não criar um segundo Core, catálogo, banco, Runtime, Worker ou registro MCP público.
+
+O Runtime deste repositório fornece somente o host local, a distribuição Windows stdio e a execução de capacidades do dispositivo. O transporte remoto público é responsabilidade da Platform e faz parte do mesmo produto Forge MCP; módulos antigos de transporte remoto no Runtime não constituem uma segunda superfície pública.
 
 Contrato da instalação oficial:
 
@@ -17,6 +19,14 @@ Contrato da instalação oficial:
 - ferramentas: capacidades locais registradas no Runtime, sob as políticas locais aplicáveis.
 
 A configuração local desabilita explicitamente o transporte Product MCP remoto e o wake remoto. Credenciais antigas que possam existir em outros diretórios de estado não são lidas como autorização para esta entrada stdio.
+
+## Transportes do mesmo produto
+
+- **Local:** forge-mcp.exe via stdio, iniciado pelo host MCP; sem OAuth, login ou endpoint HTTP remoto no processo local.
+- **Remoto:** https://mcp.ordax.com.br/mcp via Streamable HTTP e OAuth 2.1, com projeção/dispatch pela Platform e ferramentas de projeto pertencentes ao Forge.
+- **Infraestrutura:** o Worker existente permanece tecnicamente ordax-mcp; não criar outro Worker nem endpoint versionado. O nome apresentado ao usuário é **Forge MCP** nos dois transportes.
+
+O corte da identidade remota ainda depende do merge/deploy da Platform e dos gates de readiness. A instalação local 0.5.1 aprovada não comprova que a superfície remota já anuncia o novo nome.
 
 ## Distribuição Windows
 
@@ -100,7 +110,7 @@ O Forge MCP local não substitui os serviços canônicos de Platform, Store, gra
 
 Em 11/12/2026, uma nova execução não interativa do Codex CLI carregou o servidor `forge_mcp` pela configuração stdio e invocou ferramentas reais:
 
-- `projects_list`: chamada MCP concluída; retornou `default_project: "hordax"` e `projects: []`;
+- projects_list: chamada MCP concluída; naquela primeira observação histórica retornou default_project: hordax e projects: []. O valor órfão foi identificado e o comportamento atual ignora defaults não registrados; essa observação não é o estado atual da configuração.
 - `forge_status`: a chamada chegou ao servidor, mas retornou `no registered project directories are available`.
 
 A causa foi localizada em `%LOCALAPPDATA%\OrdaX\DevAgent\agent-settings.json`: o campo `projects` está explicitamente definido como objeto vazio (`{}`). Esse é um estado inicial válido. O Runtime agora mantém o registro vazio, não cria Hordax implicitamente, não infere um projeto padrão e não escolhe arbitrariamente o primeiro diretório. O MCP deve descobrir e vincular um projeto somente quando a solicitação do usuário identificar a necessidade; se a solicitação não permitir determinar o projeto, deve perguntar.

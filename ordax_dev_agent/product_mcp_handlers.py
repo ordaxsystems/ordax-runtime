@@ -202,7 +202,7 @@ def projects_list(
     device_id: str,
     space_id: str | None = None,
 ) -> dict[str, Any]:
-    """List granted projects; use first when a resume/continue request does not identify the project."""
+    """List authorized candidates; match them to the user request, or ask when ambiguous."""
     return _invoke(
         device_id=device_id,
         action="projects.list",
@@ -216,7 +216,7 @@ def project_create(
     slug: str,
     name: str = "",
     apps: list[str] | None = None,
-    set_default: bool = True,
+    set_default: bool = False,
     git_init: bool = True,
     readme: bool = True,
     space_id: str | None = None,

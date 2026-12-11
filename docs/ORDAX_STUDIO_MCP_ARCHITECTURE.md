@@ -9,13 +9,14 @@ existente.
 
 | Responsabilidade | Owner canônico | Contrato |
 | --- | --- | --- |
-| Identidade Forge MCP, comando stdio local, ferramentas e host Windows | `ordaxsystems/ordax-runtime` | Forge MCP / Runtime local |
-| Interface portátil e assets do Studio, quando consumidos por projetos | `ordaxsystems/ordax-apps/apps/studio` | Host Bridge / App SDK |
-| Device Agent, Computer Control, Blender/Unity, Git e action executor | `ordaxsystems/ordax-runtime` | Ações tipadas + política local |
-| Autoridade remota de OAuth, grants, auditoria e filas | `ordaxsystems/ordax-platform` | Control Plane, fora da entrada local |
-| Execução e ports do host no OrdaX OS | `ordaxsystems/ordax-os` | App SDK publicado |
+| Produto Forge, Core/Store, ferramentas de projeto, Tasks, Pages, claims e recibos de domínio | ordaxsystems/forge | Forge MCP / Forge App |
+| Forge App/Core (pin de compatibilidade no Runtime) | `ordaxsystems/forge` | `contracts/forge-app.lock.json` fixa `ordax.forge/1` com authority `none`; ? uma refer?ncia de contrato, n?o autoridade sobre estado, grants ou execu??o do Runtime. |
+| Host Windows, distribuição local stdio, Device Agent e capacidades locais | ordaxsystems/ordax-runtime | Forge MCP local / Runtime |
+| Transporte remoto Streamable HTTP, OAuth, grants, fila e auditoria | ordaxsystems/ordax-platform | Forge MCP remoto / Control Plane |
+| Interface portátil e assets do Studio | ordaxsystems/ordax-apps/apps/studio | Host Bridge / App SDK |
+| Composição e ports nativos do host no OrdaX OS | ordaxsystems/ordax-os | App SDK publicado |
 
-O antigo Forge App/Core em `ordaxsystems/forge` foi descontinuado e permanece sem autoridade (authority `none`); ele não é reativado nem tem seus projetos, Tasks, Pages ou banco ressuscitados. O Forge MCP atual é a renomeação do OrdaX MCP que já existe neste Runtime, com transporte local stdio e transporte remoto autenticado no mesmo produto. Não criar um segundo MCP ou produto concorrente.
+O repositório ordaxsystems/forge permanece ativo e canônico; não está descontinuado nem sem autoridade. **Forge MCP** é a identidade única apresentada ao usuário nos dois transportes: stdio local no Windows e Streamable HTTP/OAuth no endpoint remoto existente https://mcp.ordax.com.br/mcp. O Worker técnico continua ordax-mcp, sem criar segunda infraestrutura. O Runtime não duplica o Core/Store ou o catálogo Forge; a Platform não se torna dona das ferramentas de domínio.
 
 A entrada oficial é `forge-mcp` → `ordax_dev_agent.mcp_server:main`, transporte stdio local e sem login. O módulo `product_mcp_server.py` continua apenas como código legado de transporte remoto autenticado; não é a configuração padrão, não é iniciado pelo Forge MCP local e não deve ser misturado à etapa de renomeação.
 

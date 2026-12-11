@@ -1,4 +1,5 @@
 # Plano canônico: Blender + OrdaX MCP (2026-11-19)
+> **HISTORICAL PLAN - SUPERSEDED.** References to OrdaX MCP describe the name/state on 2026-11-19. The current product identity is **Forge MCP**; consult FORGE-MCP.md and ORDAX_STUDIO_MCP_ARCHITECTURE.md. Do not use this plan as current operational authority.
 
 ## Autoridades e proibição de duplicação
 

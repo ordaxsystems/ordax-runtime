@@ -64,7 +64,7 @@ recusa ferramentas com `readOnly` diferente de `true`; a validação do
 Forge compara o schema de cada operação com o catálogo App canônico.
 
 O App da instalação DEV dedicada continua passivo; Forge MCP é a autoridade
-de Tasks, claims e recibos; o OrdaX MCP só executa ações de dispositivo por
+o Forge MCP só executa
 meio de sua sessão e grants atestados próprios. O cliente de leitura legado
 do Runtime **não deve ser promovido a executor** nem receber uma credencial,
 comando ou permissão implícita pela mera sincronização desta projeção.
