@@ -42,3 +42,4 @@ include = ["mcp_blender_unity*", "ordax_core*", "ordax_studio*", "ordax_connecto
 
 [tool.setuptools.package-data]
 ordax_dev_agent = ["assets/*.py", "assets/*.cs", "assets/*.json"]
+ordax_studio = ["*.json", "assets/*.json"]
