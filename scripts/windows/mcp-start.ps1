@@ -15,27 +15,27 @@ if (-not (Test-Path $python)) {
 $needsInstall = $Reinstall
 
 if (-not $needsInstall) {
-    & $python -c "from mcp.server.fastmcp import FastMCP; import ordax_dev_agent.product_mcp_server; print('OrdaX MCP dependencies OK')" 2>$null
+    & $python -c "from mcp.server.fastmcp import FastMCP; import ordax_dev_agent.mcp_server; print('Forge MCP dependencies OK')" 2>$null
     if ($LASTEXITCODE -ne 0) {
         $needsInstall = $true
     }
 }
 
 if ($needsInstall) {
-    Write-Host "Installing OrdaX MCP development dependencies..."
+    Write-Host "Installing Forge MCP development dependencies..."
     & $python -m pip install --upgrade pip
     & $python -m pip install -e $repoRoot --upgrade
 
     if ($LASTEXITCODE -ne 0) {
-        throw "Failed to install OrdaX MCP development dependencies."
+        throw "Failed to install Forge MCP development dependencies."
     }
 
-    & $python -c "from mcp.server.fastmcp import FastMCP; import ordax_dev_agent.product_mcp_server; print('OrdaX MCP dependencies OK')"
+    & $python -c "from mcp.server.fastmcp import FastMCP; import ordax_dev_agent.mcp_server; print('Forge MCP dependencies OK')"
     if ($LASTEXITCODE -ne 0) {
-        throw "OrdaX MCP dependency validation failed after installation."
+        throw "Forge MCP dependency validation failed after installation."
     }
 }
 
-Write-Host "Starting canonical OrdaX MCP..."
-& $python -m ordax_dev_agent.product_mcp_server
+Write-Host "Starting canonical Forge MCP (local stdio, no login)..."
+& $python -m ordax_dev_agent.mcp_server
 exit $LASTEXITCODE

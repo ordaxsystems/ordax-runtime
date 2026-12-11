@@ -41,14 +41,15 @@ class CanonicalControlPlaneDefaultsTests(unittest.TestCase):
                 product_mcp_handlers._base_url(),
             )
 
-    def test_product_mcp_example_does_not_pin_a_separate_ingress(self):
+    def test_forge_mcp_example_is_local_and_requires_no_login(self):
         example = json.loads(
-            Path("config/product-mcp.example.json").read_text(encoding="utf-8")
+            Path("config/forge-mcp.example.json").read_text(encoding="utf-8-sig")
         )
-        self.assertEqual(set(example["mcpServers"]), {"ordax-mcp"})
-        env = example["mcpServers"]["ordax-mcp"]["env"]
-        self.assertNotIn("ORDAX_PRODUCT_CONTROL_PLANE_URL", env)
-        self.assertIn("ORDAX_PRODUCT_ACCESS_TOKEN", env)
+        self.assertEqual(set(example["mcpServers"]), {"forge-mcp"})
+        server = example["mcpServers"]["forge-mcp"]
+        self.assertEqual(server["command"], "forge-mcp")
+        self.assertNotIn("env", server)
+        self.assertNotIn("ORDAX_PRODUCT_ACCESS_TOKEN", json.dumps(server))
 
     def test_read_and_bootstrap_paths_cannot_regress_to_legacy_workers_dev(self):
         for raw_path in CANONICAL_READ_OR_BOOTSTRAP_PATHS:

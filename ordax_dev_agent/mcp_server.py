@@ -1,8 +1,7 @@
-"""Local provider-neutral MCP front end for the ORDAX Runtime.
+"""Forge MCP: the local, login-free stdio interface to the Runtime capabilities.
 
-Blender is one typed capability of the broader ORDAX Runtime alongside
-workspace, Git, preview, memory, Unity and other adapters. Remote jobs continue
-through the paired Control Plane; this stdio server itself is not public.
+Forge is the single product identity. This local entrypoint uses the existing
+Runtime registry and policy; it does not start or authenticate the remote MCP.
 """
 from __future__ import annotations
 
@@ -17,7 +16,7 @@ from mcp.types import ImageContent, TextContent
 from .actions import ActionRegistry
 from .config import AgentConfig
 
-mcp = FastMCP("ordax-runtime")
+mcp = FastMCP("Forge MCP")
 _registry: ActionRegistry | None = None
 
 
@@ -36,27 +35,27 @@ def projects_list() -> dict:
 
 @mcp.tool()
 def repository_catalog() -> dict:
-    """List the canonical Git repositories shown on the ORDAX Studio project home."""
+    """List the canonical Git repositories shown on the Forge project home."""
     result = registry().execute("workspace.repository_catalog", {})
     return {"ok": result.ok, "summary": result.summary, "data": result.data}
 
 
 @mcp.tool()
 def agent_capabilities() -> dict:
-    """Discover ORDAX Studio action names, adapters and registered projects."""
+    """Discover Forge action names, adapters and registered projects."""
     return registry().agent_status({}).data
 
 
 @mcp.tool()
-def studio_status(project: str | None = None) -> dict:
-    """Return the active ORDAX Studio project, health, preview and capability summary."""
+def forge_status(project: str | None = None) -> dict:
+    """Return the active Forge project, health, preview and capability summary."""
     agent = registry()
     selected = agent.select_available_project(project)
     health = agent.execute("agent.project_health", {"project": selected})
     preview = agent.execute("project.preview_status", {"project": selected})
     return {
-        "product": "ORDAX Studio",
-        "server": "ordax-runtime",
+        "product": "Forge",
+        "server": "Forge MCP",
         "project": selected,
         "health": {"ok": health.ok, "summary": health.summary, "data": health.data},
         "preview": {"ok": preview.ok, "summary": preview.summary, "data": preview.data},
@@ -66,7 +65,7 @@ def studio_status(project: str | None = None) -> dict:
 
 @mcp.tool()
 def workspace_discover(query: str = "", max_depth: int = 3, max_entries: int = 200) -> dict:
-    """Discover repository/workspace folders that can be bound into ORDAX Studio."""
+    """Discover repository/workspace folders that can be bound into Forge."""
     result = registry().execute("workspace.list_projects", {
         "query": query, "max_depth": max_depth, "max_entries": max_entries,
     })
@@ -99,7 +98,7 @@ def project_create(
 
 @mcp.tool()
 def project_inventory(project: str | None = None, max_depth: int = 4, max_entries: int = 500) -> dict:
-    """List a bounded inventory of approved files in one ORDAX Studio project."""
+    """List a bounded inventory of approved files in one Forge project."""
     agent = registry()
     selected = agent.select_available_project(project)
     result = agent.execute("project.inventory", {
@@ -218,7 +217,7 @@ def git_quick_status(project: str | None = None) -> dict:
 
 @mcp.tool()
 def git_status(project: str | None = None) -> dict:
-    """Read bounded Git status for one ORDAX Studio project."""
+    """Read bounded Git status for one Forge project."""
     agent = registry()
     selected = agent.select_available_project(project)
     result = agent.execute("git.status", {"project": selected})
@@ -367,7 +366,7 @@ def adopt_blender(
 
 @mcp.tool()
 def get_blender_status(project: str | None = None) -> dict:
-    """Read the visible Blender companion status for an ORDAX Studio project."""
+    """Read the visible Blender companion status for a Forge project."""
     return _blender_action("blender.live_status", project)
 
 
@@ -717,7 +716,7 @@ def session_context(project: str) -> dict:
 
 @mcp.tool()
 def session_resume(project: str | None = None) -> dict:
-    """Resume a persistent ORDAX Studio session using the active or configured project."""
+    """Resume a persistent Forge session using the active or configured project."""
     agent = registry()
     selected = agent.select_available_project(project)
     result = agent.execute("session.resume", {"project": selected})
@@ -726,7 +725,7 @@ def session_resume(project: str | None = None) -> dict:
 
 @mcp.tool()
 def session_finish(session_id: int) -> dict:
-    """Mark an ORDAX Studio session as finished without deleting history."""
+    """Mark a Forge session as finished without deleting history."""
     result = registry().execute("session.finish", {"session_id": session_id})
     return {"ok": result.ok, "summary": result.summary, "data": result.data}
 

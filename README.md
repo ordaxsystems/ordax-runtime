@@ -1,4 +1,6 @@
-# ORDAX Runtime
+# Forge MCP / ORDAX Runtime
+
+**Forge MCP** is the single product identity and the official local stdio MCP entrypoint. It starts with `forge-mcp`, requires no login or remote token, and uses this repository's Runtime internally. See [the canonical Forge MCP contract](docs/FORGE-MCP.md). The historical authenticated OrdaX MCP route is not the default entrypoint.
 
 ## Governança documental multi-repositório
 

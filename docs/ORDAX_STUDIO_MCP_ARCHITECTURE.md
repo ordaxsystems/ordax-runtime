@@ -1,35 +1,35 @@
-# ORDAX Studio, Runtime e MCP — ownership canônico
+# Forge MCP e Runtime — ownership canônico
 
 ## Decisão de arquitetura
 
-**Uma fonte portátil do Studio, um executor local de capacidades, um MCP
-remoto do produto.** Os transports MCP locais são portas do mesmo
-`ActionRegistry`, não um segundo Runtime, um segundo sistema de grants ou
-outro aplicativo Studio.
+**Um produto, uma identidade Forge MCP e uma entrada oficial local stdio sem login.**
+O Runtime é o executor interno de capacidades; não é um segundo produto, MCP,
+sistema de grants ou catálogo. O transporte local usa o `ActionRegistry`
+existente.
 
 | Responsabilidade | Owner canônico | Contrato |
 | --- | --- | --- |
-| Interface portátil, projetos, assistente e assets do Studio | `ordaxsystems/ordax-apps/apps/studio` | Host Bridge / App SDK |
-| Forge App/Core, Forge Git, Pages, Tasks e Forge MCP | `ordaxsystems/forge` | Forge App contract `ordax.forge/1`, authority `none` |
-| Device Agent, Computer Control, Blender/Unity, Git, action executor | `ordaxsystems/ordax-runtime` | Ações tipadas + política local |
-| MCP remoto, OAuth, grants remotos, auditoria e filas Product | `ordaxsystems/ordax-platform` | Product MCP / PostgreSQL |
+| Identidade Forge MCP, comando stdio local, ferramentas e host Windows | `ordaxsystems/ordax-runtime` | Forge MCP / Runtime local |
+| Interface portátil e assets do Studio, quando consumidos por projetos | `ordaxsystems/ordax-apps/apps/studio` | Host Bridge / App SDK |
+| Device Agent, Computer Control, Blender/Unity, Git e action executor | `ordaxsystems/ordax-runtime` | Ações tipadas + política local |
+| Autoridade remota de OAuth, grants, auditoria e filas | `ordaxsystems/ordax-platform` | Control Plane, fora da entrada local |
 | Execução e ports do host no OrdaX OS | `ordaxsystems/ordax-os` | App SDK publicado |
-| Integração com ChatGPT/Grok | Conector externo do Control Plane | Adapter de provider sem authority |
 
-A propriedade do Forge é independente da do Studio: `ordaxsystems/forge` mantém o código, contrato de ferramentas, projetos, Tasks, Pages e recibos do produto Forge. O contrato `ordax.forge/1` descreve ferramentas, mas declara `authority: none`; OAuth e grants remotos continuam na Platform e execução nativa/controle de computador continua no Runtime. A integração ChatGPT alvo projeta as ferramentas Forge dentro da sessão canônica OrdaX MCP, sem registrar um segundo MCP externo.
+O antigo produto/repositório `ordaxsystems/forge` foi descontinuado e **não está sendo reativado**. O Forge MCP atual é exclusivamente a renomeação do OrdaX MCP que já existe neste Runtime; não reutiliza nem ressuscita o antigo Forge App/Core, seus projetos, Tasks, Pages ou banco. Não criar um segundo MCP ou produto concorrente.
+
+A entrada oficial é `forge-mcp` → `ordax_dev_agent.mcp_server:main`, transporte stdio local e sem login. O módulo `product_mcp_server.py` continua apenas como código legado de transporte remoto autenticado; não é a configuração padrão, não é iniciado pelo Forge MCP local e não deve ser misturado à etapa de renomeação.
 
 ## Pontos MCP no Runtime (não confundir com executores)
 
-- `ordax_dev_agent/mcp_server.py`: transporte **stdio local** canônico de
-  desenvolvimento para o `ActionRegistry` do mesmo Runtime.
+- `ordax_dev_agent/mcp_server.py`: servidor **Forge MCP** oficial, transporte
+  stdio local sem login, para o `ActionRegistry` existente.
 - `ordax_device_agent/mcp_server.py`: alias de compatibilidade que reexporta o
-  primeiro; não possui outro registro de execução.
-- `ordax_studio/mcp_server.py`: adaptador de ferramentas específicas ao
-  workspace Studio sobre o mesmo objeto `mcp`/registro local. Não é o Product
-  MCP remoto nem uma autoridade paralela.
-- `ordax_dev_agent/product_mcp_server.py`: adaptador MCP cliente/local para
-  chamadas Product remotas, que reutiliza os handlers tipados. Não concede
-  permissões nem substitui o endpoint autenticado `/mcp` do Control Plane.
+  servidor Forge MCP; não é outra identidade nem outro entrypoint publicado.
+- `ordax_studio/mcp_server.py`: ferramentas de compatibilidade sobre o mesmo
+  objeto MCP; não é um produto nem uma entrada MCP independente.
+- `ordax_dev_agent/product_mcp_server.py`: transporte remoto legado que depende
+  da autenticação da Platform. Não é a entrada oficial e não deve ser usado
+  pela configuração local `forge-mcp`.
 - `ordax_dev_agent/product_mcp_handlers.py` contém as funções tipadas sem
   registrar outra surface FastMCP. Seu entrypoint histórico encaminha para o
   servidor canônico, preservando compatibilidade sem duplicar a registry.

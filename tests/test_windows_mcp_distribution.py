@@ -83,11 +83,13 @@ class WindowsMcpDistributionTests(unittest.TestCase):
             (bin_dir / "ordax-studio-mcp.exe").write_bytes(b"studio-mcp")
             (bin_dir / "ordax-studio.exe").write_bytes(b"studio")
             (bin_dir / "ordax-connector-mcp.exe").write_bytes(b"legacy-connector-mcp")
-            (bin_dir / "ordax-mcp.exe").write_bytes(b"product-mcp")
+            (bin_dir / "forge-mcp.exe").write_bytes(b"local-forge-mcp")
+            (bin_dir / "ordax-mcp.exe").write_bytes(b"legacy-remote-mcp")
             metadata = site / "ordax_runtime-0.4.8.dist-info"
             metadata.mkdir()
             (metadata / "entry_points.txt").write_text(
                 "[console_scripts]\n"
+                "forge-mcp = ordax_dev_agent.mcp_server:main\n"
                 "ordax-mcp = ordax_dev_agent.product_mcp_server:main\n"
                 "ordax-studio-mcp = ordax_studio.mcp_server:main\n"
                 "ordax-project-mcp = ordax_studio.mcp_server:main\n"
@@ -109,12 +111,13 @@ class WindowsMcpDistributionTests(unittest.TestCase):
             self.assertFalse((bin_dir / "ordax-studio-mcp.exe").exists())
             self.assertFalse((bin_dir / "ordax-studio.exe").exists())
             self.assertFalse((bin_dir / "ordax-connector-mcp.exe").exists())
-            self.assertTrue((bin_dir / "ordax-mcp.exe").exists())
+            self.assertFalse((bin_dir / "ordax-mcp.exe").exists())
+            self.assertTrue((bin_dir / "forge-mcp.exe").exists())
             parser = configparser.ConfigParser(interpolation=None)
             parser.read(metadata / "entry_points.txt", encoding="utf-8")
             self.assertEqual(
                 dict(parser.items("console_scripts")),
-                {"ordax-mcp": "ordax_dev_agent.product_mcp_server:main"},
+                {"forge-mcp": "ordax_dev_agent.mcp_server:main"},
             )
 
     def test_product_mcp_and_local_runtime_do_not_import_optional_studio_modules(self):
@@ -164,7 +167,7 @@ class WindowsMcpDistributionTests(unittest.TestCase):
             "import ordax_dev_agent.main\n"
             "loaded = [name for name in sys.modules if "
             "name == 'ordax_studio' or name.startswith('ordax_studio.')]\n"
-            "assert product_mcp.mcp.name == 'ordax-mcp', product_mcp.mcp.name\n"
+            "assert product_mcp.mcp.name == 'Forge MCP', product_mcp.mcp.name\n"
             "assert not loaded, loaded\n"
             "assert 'mcp_blender_unity.server' not in sys.modules\n"
         )

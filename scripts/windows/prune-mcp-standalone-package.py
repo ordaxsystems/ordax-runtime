@@ -5,6 +5,9 @@ import sys
 from pathlib import Path
 
 REMOVED_ENTRY_POINTS = frozenset({
+    "ordax-mcp",
+    "ordax-product-mcp",
+    "ordax-device-mcp",
     "ordax-studio-mcp",
     "ordax-project-mcp",
     "ordax-connector-mcp",

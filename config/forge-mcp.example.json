@@ -1,0 +1,7 @@
+﻿{
+  "mcpServers": {
+    "forge-mcp": {
+      "command": "forge-mcp"
+    }
+  }
+}
