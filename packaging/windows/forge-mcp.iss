@@ -45,6 +45,20 @@ Name: "{group}\Forge MCP - Configuracao"; Filename: "{sys}\notepad.exe"; Paramet
 Name: "{userdesktop}\Forge MCP"; Filename: "{sys}\notepad.exe"; Parameters: """{app}\docs\FORGE-MCP.md"""; WorkingDir: "{app}"
 
 [Code]
+procedure CreateClientConfig();
+var
+  ConfigPath: String;
+  CommandPath: String;
+  Content: String;
+begin
+  ConfigPath := ExpandConstant('{app}\config\forge-mcp.client.json');
+  CommandPath := ExpandConstant('{app}\forge-mcp.exe');
+  StringChangeEx(CommandPath, '\', '\\', True);
+  Content := '{"mcpServers":{"forge-mcp":{"command":"' + CommandPath + '"}}}' + #13#10;
+  if not SaveStringToFile(ConfigPath, Content, False) then
+    RaiseException('Unable to write the Forge MCP stdio client configuration.');
+end;
+
 function RunInstalledSmoke(): Boolean;
 var
   Code: Integer;
@@ -76,9 +90,11 @@ begin
   // Phase 1 only: install and prove the new stdio server. Keep the old
   // Runtime task and old shortcuts untouched until the separate migration
   // preflight succeeds after the owner has validated this installation.
-  if CurStep = ssPostInstall then
+  if CurStep = ssPostInstall then begin
+    CreateClientConfig();
     if not RunInstalledSmoke() then
       RaiseException('Forge MCP installed stdio validation failed. The previous installation, task and shortcuts were not changed.');
+  end;
 end;
 
 function InitializeUninstall(): Boolean;

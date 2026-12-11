@@ -75,6 +75,8 @@ class ForgeMcpLocalOnlyTests(unittest.TestCase):
         self.assertIn("[Icons]", installer)
         self.assertIn("RunInstalledSmoke", installer)
         self.assertIn("mcp_smoke.py", installer)
+        self.assertIn("CreateClientConfig", installer)
+        self.assertIn("forge-mcp.client.json", installer)
         self.assertNotIn("RunMigration", installer)
         self.assertNotIn("Unregister-ScheduledTask", installer)
         self.assertNotIn("[Tasks]", installer)
