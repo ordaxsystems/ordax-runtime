@@ -95,3 +95,16 @@ Um `codex mcp list` comprova que o CLI leu a configuração, mas não substitui 
 ## Limites de ownership
 
 O Forge MCP local não substitui os serviços canônicos de Platform, Store, grants ou outras autoridades remotas. O Runtime executa as capacidades locais e aplica suas políticas. A identidade Forge MCP não transforma a conexão local em autorização remota, nem autoriza acesso a dados compartilhados sem as regras próprias desses dados.
+
+## Resultado do primeiro teste real pelo Codex
+
+Em 11/12/2026, uma nova execução não interativa do Codex CLI carregou o servidor `forge_mcp` pela configuração stdio e invocou ferramentas reais:
+
+- `projects_list`: chamada MCP concluída; retornou `default_project: "hordax"` e `projects: []`;
+- `forge_status`: a chamada chegou ao servidor, mas retornou `no registered project directories are available`.
+
+A causa foi localizada em `%LOCALAPPDATA%\OrdaX\DevAgent\agent-settings.json`: o campo `projects` está explicitamente definido como objeto vazio (`{}`). O loader `ordax_dev_agent.projects.load_projects` trata esse valor como uma allow-list intencionalmente vazia e não ativa o projeto legado Hordax implícito. Portanto, o transporte MCP está funcionando; falta cadastrar projetos locais aprovados na configuração canônica.
+
+**Não** copiar `config/projects.example.json`, não registrar automaticamente todos os repositórios encontrados em `Documents\GitHub` e não criar outro catálogo para eliminar esse erro. O exemplo contém caminhos ilustrativos. O cadastro deve ocorrer pelo fluxo de gestão de projetos do Forge, com identidade e diretório escolhidos explicitamente. A base local existente em `%LOCALAPPDATA%\OrdaX\Forge\data\ordax-forge.sqlite` e as edições existentes foram preservadas; elas não substituem a allow-list de diretórios do Runtime.
+
+A sessão gráfica do Codex já aberta não foi encerrada nem reiniciada. O teste acima comprova uma nova execução do Codex CLI com a configuração stdio, não a recarga da sessão gráfica preexistente.

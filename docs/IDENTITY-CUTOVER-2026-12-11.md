@@ -36,3 +36,7 @@ Documentação antiga sobre a distribuição OrdaX MCP deve ser tratada como his
 ## Preservação
 
 Não apagar em massa `%LOCALAPPDATA%\OrdaX`, bancos, memória, recibos ou dados de projetos. Arquivar evidências sem identidade de processo verificável e preservar a cadeia de auditoria. Remover somente os componentes antigos de instalação que foram identificados e validados como pertencentes ao produto OrdaX MCP descontinuado.
+
+## Primeiro teste de ferramenta no Codex
+
+Uma execução isolada do Codex CLI conectou ao `forge_mcp` stdio e completou `projects_list`; a lista retornada está vazia. `forge_status` chegou ao servidor, mas não pode selecionar projeto porque `agent-settings.json` contém `projects: {}`. Nenhum projeto foi registrado automaticamente. O cadastro permanece pendente de decisão explícita de escopo/diretórios; Achegue-se não deve ser cadastrado como projeto Forge, conforme decisão do proprietário de 10/12/2026.
