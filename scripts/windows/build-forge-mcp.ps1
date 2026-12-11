@@ -43,7 +43,11 @@ if (-not (Test-Path -LiteralPath $dependencyLock -PathType Leaf)) { throw "Forge
 if ($LASTEXITCODE -ne 0) { throw "Forge MCP locked dependency installation failed" }
 
 foreach ($package in @("ordax_dev_agent","mcp_blender_unity","ordax_core","ordax_connector")) {
-    Copy-Item -LiteralPath (Join-Path $root $package) -Destination $site -Recurse -Force
+    $packageSource = Join-Path $root $package
+    $packageTarget = Join-Path $site $package
+    New-Item -ItemType Directory -Force -Path $packageTarget | Out-Null
+    Get-ChildItem -LiteralPath $packageSource -Force |
+        Copy-Item -Destination $packageTarget -Recurse -Force
 }
 Get-ChildItem -LiteralPath $site -Directory -Filter "__pycache__" -Recurse -Force |
     Remove-Item -Recurse -Force
