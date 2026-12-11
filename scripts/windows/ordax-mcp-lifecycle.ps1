@@ -1,4 +1,5 @@
-# Canonical Windows lifetime and verified-upgrade handoff for the ONE OrdaX MCP Runtime.
+# RETIRED PRODUCT: OrdaX MCP lifecycle retained only for legacy migration/recovery.
+# Never install or reactivate it alongside Forge MCP; Forge MCP is host-managed local stdio.
 # Scheduled Tasks is the Windows supervisor, not another agent or identity.
 [CmdletBinding()]
 param(

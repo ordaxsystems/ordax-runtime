@@ -1,45 +1,97 @@
 # Forge MCP
 
-## Identidade e entrada oficial
+## Identidade e arquitetura vigente
 
-**Forge MCP** é a única identidade pública do produto: app, servidor MCP, comando e configuração usam o mesmo nome. O Runtime continua sendo a infraestrutura interna de execução e política; não é um segundo produto. Esta é a renomeação do OrdaX MCP atual — não é a reativação do antigo produto/repositório Forge descontinuado, nem cria um segundo MCP, catálogo ou banco.
+**Forge MCP é a identidade única do produto MCP e sua entrada oficial.** No Windows, o host MCP inicia o executável local `forge-mcp.exe` por transporte **stdio**. O comando de desenvolvimento é `forge-mcp`.
 
-A entrada oficial é o servidor **local stdio**, iniciado pelo executável `forge-mcp.exe` no Windows ou pelo comando `forge-mcp` em instalações de desenvolvimento. Ela:
+O Runtime deste repositório é a implementação interna que fornece ferramentas e capacidades ao Forge MCP. Não é um segundo produto MCP. Esta decisão reaproveita o Runtime e as capacidades que antes eram expostas sob a identidade OrdaX MCP; não reativa o antigo produto/repositório Forge descontinuado, não cria outro catálogo e não cria outro banco.
 
-- não exige login, OAuth, token de conta ou sessão da Platform;
-- executa no computador do proprietário e usa o `ActionRegistry`/`AgentConfig` local já existente;
-- mantém projetos, arquivos, Git, terminal, processos, preview, Blender, Unity e demais capacidades registradas no Runtime, sujeitas à política local;
-- desliga explicitamente `product_mcp_url` e `product_wake_enabled` na composição local, mesmo se as configurações/credenciais antigas continuarem no disco;
-- não inicia o MCP remoto, não faz fallback para ele e não lê tokens para autenticar chamadas;
-- mantém o Runtime como implementação interna, sem criar outro agente ou outra autoridade.
+Contrato da instalação oficial:
 
-## Windows: instalador e configuração
+- transporte: stdio local, iniciado e supervisionado pelo host MCP;
+- autenticação do servidor MCP: nenhuma;
+- login, OAuth, token de conta e sessão remota: não exigidos nem usados pela entrada local;
+- endpoint remoto: inexistente na configuração local;
+- autoridade de conta/grants: não reivindicada pelo Forge MCP local;
+- tarefa agendada ou serviço Windows para o servidor stdio: não existe nem deve ser criado;
+- ferramentas: capacidades locais registradas no Runtime, sob as políticas locais aplicáveis.
 
-O instalador oficial é produzido por `scripts/windows/build-forge-mcp.ps1` e `packaging/windows/forge-mcp.iss`. Ele usa Python embutido com hash verificado, dependências Windows com versões fixadas em `packaging/windows/forge-mcp-requirements.lock.txt`, empacota apenas o entrypoint local, e compila `forge-mcp.exe` como um forwarder stdio que herda stdin/stdout/stderr do host MCP. O forwarder encerra apenas o servidor stdio quando o host fecha; processos persistentes iniciados pelo Runtime saem do job de vida do launcher e mantêm seus recibos/gerações.
+A configuração local desabilita explicitamente o transporte Product MCP remoto e o wake remoto. Credenciais antigas que possam existir em outros diretórios de estado não são lidas como autorização para esta entrada stdio.
 
-O instalador gera `config/forge-mcp.client.json` com o caminho absoluto do executável instalado, cria os novos atalhos Forge MCP e executa um smoke test stdio usando os arquivos já instalados. **A fase de instalação não migra nem remove a tarefa antiga e não apaga os atalhos antigos.** Isso permite validar a nova instalação antes da troca. A configuração de referência para ambientes onde `forge-mcp` já está no PATH está em `config/forge-mcp.example.json`.
+## Distribuição Windows
 
-Depois de validar a instalação, a migração é uma etapa separada: execute `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\Forge MCP\scripts\migrate-forge-mcp.ps1" -NewRoot "$env:LOCALAPPDATA\Programs\Forge MCP"` em PowerShell. Ela faz preflight do Runtime antigo e só então remove a tarefa e os atalhos antigos. Se o preflight falhar, a tarefa antiga, a instalação antiga e os atalhos antigos permanecem como estavam; não apague recibos de processo manualmente.
+O instalador oficial é produzido por:
 
-**Não há tarefa agendada para o novo MCP.** O transporte stdio precisa ser iniciado pelo host MCP que possui os pipes de entrada/saída. Um processo iniciado pelo Task Scheduler não teria o cliente conectado e não seria um servidor MCP utilizável. A antiga tarefa `OrdaX MCP` iniciava `ORDAX Runtime.exe`, que por sua vez iniciava `ordax_device_agent.main` e o transporte remoto autenticado; ela não pode ser renomeada e mantida sem misturar as duas arquiteturas. A migração valida o Forge MCP, encerra e remove essa tarefa antiga e não cria uma tarefa substituta.
+- `scripts/windows/build-forge-mcp.ps1`
+- `packaging/windows/forge-mcp.iss`
+- `packaging/windows/forge-mcp-requirements.lock.txt`
+- `packaging/windows/forge_mcp_launcher.c`
 
-Os atalhos Windows passam a abrir o guia e a configuração do Forge MCP; não tentam iniciar um servidor stdio sem cliente. O instalador preserva o diretório antigo `%LOCALAPPDATA%/Programs/OrdaX MCP` como rollback e não o move nem o apaga.
+O build prepara Python privado, instala dependências a partir do lock, remove módulos/entrypoints remotos que não pertencem ao pacote local, compila o forwarder nativo stdio e executa smoke test antes de gerar o instalador. A proveniência do manifesto registra o commit do Runtime usado na compilação.
 
-## Migração verificável do estado
+Instalação validada no computador de desenvolvimento em 11/12/2026:
 
-`scripts/windows/migrate-forge-mcp.ps1` só altera a instalação antiga depois de validar o manifesto local-only do novo pacote e concluir o smoke test stdio real. A migração:
+- produto: Forge MCP 0.5.0;
+- diretório: `%LOCALAPPDATA%\Programs\Forge MCP`;
+- executável: `forge-mcp.exe`;
+- configuração de cliente gerada: `config\forge-mcp.client.json`;
+- transporte: stdio;
+- autenticação: none;
+- tarefa agendada: nenhuma;
+- smoke test pós-instalação: aprovado.
 
-1. verifica o manifesto antigo e a tarefa que realmente aponta para o lifecycle antigo;
-2. verifica a tarefa de atualização e exige que seu journal esteja `committed` e corresponda ao commit instalado;
-3. registra e preserva journals históricos `recovery-required`; bloqueia journals ativos `staged`/`applying` e esquemas desconhecidos;
-4. bloqueia receipts `starting` com `worker_generation` mas sem identidade de manager/child (`ORDAX_UPGRADE_WORKER_LAUNCH_IN_PROGRESS`); eles precisam ser reconciliados pela autoridade do Runtime, nunca apagados ou alterados manualmente;
-5. executa primeiro o preflight e depois o quiesce verificado do Runtime antigo, preservando workers persistentes elegíveis;
-6. compara hashes das configurações, do token antigo preservado, dos recibos de processo e das gerações persistentes antes/depois;
-7. remove as tarefas antigas e os atalhos que apontavam para a instalação antiga; cria e verifica os atalhos Forge MCP;
-8. grava um recibo em `%LOCALAPPDATA%/OrdaX/migrations/forge-mcp/` com hashes, transações, journals preservados e resultado da migração.
+O instalador não deve iniciar o servidor por atalho, tarefa agendada ou serviço independente: sem os pipes do host MCP, não existe sessão stdio utilizável. Os atalhos Windows abrem o guia e a configuração.
 
-O token antigo pode permanecer no diretório de estado para rollback, mas o Forge MCP local não o usa. Nenhum diretório de estado em `%LOCALAPPDATA%/OrdaX` é movido ou removido.
+## Configuração do Codex
 
-## Limite da etapa
+A configuração validada no computador de desenvolvimento é:
 
-O módulo `ordax_dev_agent/product_mcp_server.py` permanece no código-fonte apenas como transporte legado e se identifica como `OrdaX MCP Remote (legacy)`. Ele não tem entrypoint publicado, é removido do pacote Windows Forge MCP e não é iniciado pela configuração local. OAuth, endpoint remoto e grants da Platform não fazem parte desta instalação.
+```toml
+[mcp_servers.forge_mcp]
+command = 'C:\Users\ordax\AppData\Local\Programs\Forge MCP\forge-mcp.exe'
+args = []
+startup_timeout_sec = 30
+```
+
+O bloco antigo `forge_mcp_-_oauth_atual` com URL HTTP remota foi removido da configuração ativa do Codex. O CLI reconheceu `forge_mcp` como servidor stdio habilitado. Uma sessão do Codex já aberta precisa ser recarregada/reiniciada para consumir a configuração; não se deve encerrar uma sessão com trabalho em andamento apenas para atualizar a lista.
+
+A configuração acima é específica do computador validado. Em outras máquinas, use o caminho efetivamente retornado pelo instalador em `config/forge-mcp.client.json`; não copie um caminho de usuário ou unidade de outra instalação.
+
+## Corte do legado no computador validado
+
+Em 11/12/2026, a migração física foi concluída e verificada:
+
+- tarefas agendadas antigas `OrdaX MCP` e `OrdaX MCP Verified Upgrade`: ausentes;
+- instalação antiga em `%LOCALAPPDATA%\Programs\OrdaX MCP`: ausente;
+- atalhos antigos: ausentes;
+- instalação Forge MCP 0.5.0: presente e smoke test aprovado;
+- diretório de dados compartilhados do Forge e memória do Runtime: preservados.
+
+Nove journals antigos `recovery-required` e três receipts de processos sem identidade de processo verificável foram arquivados, não apagados nem editados, em:
+
+`%LOCALAPPDATA%\OrdaX\migrations\forge-mcp-legacy-archive-20261211`
+
+O arquivo de configuração anterior do Codex também foi preservado nesse arquivo. O estado compartilhado em `%LOCALAPPDATA%\OrdaX` não deve ser limpo em bloco: contém dados do Runtime e de projetos que não pertencem ao instalador.
+
+## Migração e recuperação
+
+`scripts/windows/migrate-forge-mcp.ps1` é o procedimento versionado para migração controlada de instalações antigas. Ele valida a instalação Forge MCP e os artefatos antigos antes de alterar tarefas/atalhos. Não contorne seus preflights, não remova receipts de processos manualmente e não trate um PID isolado como prova de identidade de processo.
+
+Os arquivos antigos de lifecycle e de distribuição OrdaX MCP são material de compatibilidade/recuperação histórica, não uma segunda entrada oficial. Não devem ser usados para construir, instalar ou reativar uma distribuição OrdaX MCP paralela.
+
+## Testes e gates
+
+A validação mínima antes de distribuir uma alteração é:
+
+1. testes de contrato local-only e entrypoint canônico;
+2. testes de worker persistente e distribuição Windows;
+3. build do instalador em Windows com toolchain e dependências fixadas;
+4. smoke test stdio no pacote instalado;
+5. inspeção do manifesto: produto Forge MCP, transporte stdio, autenticação none, endpoint remoto nulo e ausência de tarefa agendada;
+6. validação do host MCP consumidor, não apenas do executável isolado.
+
+Um `codex mcp list` comprova que o CLI leu a configuração, mas não substitui um teste real de invocação de ferramenta pela sessão Codex. Não declarar essa última etapa concluída até executar uma ferramenta através do host.
+
+## Limites de ownership
+
+O Forge MCP local não substitui os serviços canônicos de Platform, Store, grants ou outras autoridades remotas. O Runtime executa as capacidades locais e aplica suas políticas. A identidade Forge MCP não transforma a conexão local em autorização remota, nem autoriza acesso a dados compartilhados sem as regras próprias desses dados.

@@ -37,6 +37,15 @@ class ForgeMcpLocalOnlyTests(unittest.TestCase):
         self.assertIsNone(config.product_mcp_url)
         self.assertFalse(config.product_wake_enabled)
 
+    def test_legacy_ordax_distribution_builder_is_retired_and_fails_fast(self):
+        builder = (self.root / "scripts/windows/build-ordax-mcp.ps1").read_text(encoding="utf-8")
+        installer = (self.root / "packaging/windows/ordax-mcp.iss").read_text(encoding="utf-8")
+        lifecycle = (self.root / "scripts/windows/ordax-mcp-lifecycle.ps1").read_text(encoding="utf-8")
+        self.assertIn("RETIRED", builder)
+        self.assertIn('throw "Retired OrdaX MCP distribution.', builder)
+        self.assertIn("RETIRED", installer)
+        self.assertIn("RETIRED PRODUCT", lifecycle)
+        self.assertIn("build-forge-mcp.ps1", builder)
     def test_server_has_single_forge_identity(self):
         self.assertEqual(mcp_server.mcp.name, "Forge MCP")
         self.assertTrue(callable(mcp_server.forge_status))
