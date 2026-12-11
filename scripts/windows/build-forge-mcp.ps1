@@ -77,7 +77,8 @@ foreach ($package in @("ordax_dev_agent","mcp_blender_unity","ordax_core","ordax
 }
 Get-ChildItem -LiteralPath $site -Directory -Filter "__pycache__" -Recurse -Force |
     Remove-Item -Recurse -Force
-Get-ChildItem -LiteralPath $site -File -Include "*.pyc","*.pyo" -Recurse -Force |
+Get-ChildItem -LiteralPath $site -File -Recurse -Force |
+    Where-Object { $_.Extension -in @(".pyc",".pyo") } |
     Remove-Item -Force
 
 # Supply distribution metadata without a build-system install. Only the

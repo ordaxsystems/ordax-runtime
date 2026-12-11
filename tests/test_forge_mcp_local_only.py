@@ -59,6 +59,8 @@ class ForgeMcpLocalOnlyTests(unittest.TestCase):
         self.assertNotIn("ordax-mcp.iss", builder)
         self.assertIn("VsDevCmd.bat", builder)
         self.assertIn("Get-ChildItem -LiteralPath $packageSource", builder)
+        self.assertIn('$_.Extension -in @(".pyc",".pyo")', builder)
+        self.assertNotIn('-Include "*.pyc"', builder)
         lock = (self.root / "packaging/windows/forge-mcp-requirements.lock.txt").read_text(encoding="utf-8").splitlines()
         self.assertGreaterEqual(len(lock), 25)
         self.assertTrue(all("==" in line for line in lock if line and not line.startswith("#")))
