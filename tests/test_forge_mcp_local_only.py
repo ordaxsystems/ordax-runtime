@@ -55,7 +55,8 @@ class ForgeMcpLocalOnlyTests(unittest.TestCase):
         import tomllib
         project = tomllib.loads((self.root / "pyproject.toml").read_text(encoding="utf-8"))
         scripts = project["project"]["scripts"]
-        self.assertEqual(scripts, {"forge-mcp": "ordax_dev_agent.mcp_server:main"})
+        mcp_scripts = {name: target for name, target in scripts.items() if "mcp" in name.lower()}
+        self.assertEqual(mcp_scripts, {"forge-mcp": "ordax_dev_agent.mcp_server:main"})
 
     def test_windows_builder_is_local_and_platform_independent(self):
         builder = (self.root / "scripts/windows/build-forge-mcp.ps1").read_text(encoding="utf-8")

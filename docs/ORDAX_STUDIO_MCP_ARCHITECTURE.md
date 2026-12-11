@@ -15,7 +15,7 @@ existente.
 | Autoridade remota de OAuth, grants, auditoria e filas | `ordaxsystems/ordax-platform` | Control Plane, fora da entrada local |
 | Execução e ports do host no OrdaX OS | `ordaxsystems/ordax-os` | App SDK publicado |
 
-O antigo produto/repositório `ordaxsystems/forge` foi descontinuado e **não está sendo reativado**. O Forge MCP atual é exclusivamente a renomeação do OrdaX MCP que já existe neste Runtime; não reutiliza nem ressuscita o antigo Forge App/Core, seus projetos, Tasks, Pages ou banco. Não criar um segundo MCP ou produto concorrente.
+O antigo Forge App/Core em `ordaxsystems/forge` foi descontinuado e permanece sem autoridade (authority `none`); ele não é reativado nem tem seus projetos, Tasks, Pages ou banco ressuscitados. O Forge MCP atual é a renomeação do OrdaX MCP que já existe neste Runtime, com transporte local stdio e transporte remoto autenticado no mesmo produto. Não criar um segundo MCP ou produto concorrente.
 
 A entrada oficial é `forge-mcp` → `ordax_dev_agent.mcp_server:main`, transporte stdio local e sem login. O módulo `product_mcp_server.py` continua apenas como código legado de transporte remoto autenticado; não é a configuração padrão, não é iniciado pelo Forge MCP local e não deve ser misturado à etapa de renomeação.
 
