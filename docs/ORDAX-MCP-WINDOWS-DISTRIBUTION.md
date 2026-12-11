@@ -1,4 +1,6 @@
-# OrdaX MCP — distribuicao Windows independente
+# Histórico: distribuição Windows do antigo OrdaX MCP (superado pelo Forge MCP)
+
+> **Documento histórico, não é a configuração vigente.** A decisão de 11/12/2026 estabelece Forge MCP como identidade única e o servidor local stdio sem login como entrada oficial. Não usar os exemplos de OAuth, tokens, endpoint remoto ou identidade `ordax-mcp` abaixo para novas instalações. A referência atual é [FORGE-MCP.md](FORGE-MCP.md). Os detalhes abaixo permanecem apenas como histórico técnico da instalação anterior e não autorizam reativar o antigo Forge nem manter dois produtos.
 
 ## Produto e owner
 

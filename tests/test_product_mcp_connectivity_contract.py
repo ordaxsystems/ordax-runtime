@@ -9,17 +9,16 @@ class ProductMcpConnectivityContractTests(unittest.TestCase):
     def setUp(self):
         root = Path(__file__).resolve().parents[1]
         self.config = json.loads(
-            (root / "config" / "product-mcp.example.json").read_text(encoding="utf-8")
+            (root / "config" / "forge-mcp.example.json").read_text(encoding="utf-8-sig")
         )
         self.smoke = (root / "scripts" / "product_mcp_smoke.py").read_text(encoding="utf-8")
         self.env = (root / ".env.example").read_text(encoding="utf-8")
 
-    def test_example_uses_product_entrypoint_without_real_secret(self):
-        server = self.config["mcpServers"]["ordax-mcp"]
-        self.assertEqual(server["command"], "ordax-mcp")
-        token = server["env"]["ORDAX_PRODUCT_ACCESS_TOKEN"]
-        self.assertIn("provide-at-runtime", token)
-        self.assertNotIn("eyJ", token)
+    def test_example_uses_local_forge_entrypoint_without_remote_secret(self):
+        server = self.config["mcpServers"]["forge-mcp"]
+        self.assertEqual(server["command"], "forge-mcp")
+        self.assertNotIn("env", server)
+        self.assertNotIn("ORDAX_PRODUCT_ACCESS_TOKEN", json.dumps(server))
 
     def test_env_example_keeps_product_token_blank(self):
         line = next(

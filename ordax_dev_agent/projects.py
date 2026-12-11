@@ -121,16 +121,12 @@ def resolve_project_for_repository(config, repository_full_name: str) -> Project
 
 
 def load_projects(config) -> dict[str, Project]:
-    # Explicit projects replace legacy defaults, including an intentionally empty registry.
+    # The project registry is always explicit and starts empty. Projects are
+    # bound on demand from the user's request; never synthesize a Hordax/default
+    # project from host paths or infer a project from a repository name.
     entries = config.projects
     if entries is None:
-        entries = {"hordax": {
-            "path": str(config.hordax_path), "apps": ["unity", "blender"],
-            "allowed_branches": ["dev/unity6-gameplay-pass-1", "upgrade/unity-6000.6.1f1"],
-            "unity": {"profile": "hordax", "validate_method": "HORDAX.EditorTools.CiValidation.Run",
-                      "allowed_methods": ["HORDAX.EditorTools.CiValidation.Run",
-                                          "HORDAX.EditorTools.AutomationCapture.CapturePrototype"]},
-        }}
+        entries = {}
     if not isinstance(entries, dict):
         raise ValueError("projects must be an object keyed by project slug")
     result = {}

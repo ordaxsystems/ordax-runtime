@@ -1,4 +1,5 @@
-# Independent OrdaX MCP Windows candidate. Does not consume Studio application source.
+# RETIRED: OrdaX MCP is no longer a distributable product. Keep the historical source for migration audit only.
+# Do not build or publish this package; the only supported MCP distribution is Forge MCP (build-forge-mcp.ps1).
 [CmdletBinding()]
 param(
   [string]$OutputDirectory = "",
@@ -9,6 +10,7 @@ param(
   [string]$ControlPlaneEnvironment = "validation-candidate"
 )
 $ErrorActionPreference = "Stop"
+throw "Retired OrdaX MCP distribution. Build the canonical Forge MCP package instead."
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 if ($ControlPlaneEnvironment -ne "validation-candidate") {
   throw "Standalone OrdaX MCP production requires a separate signed release gate"

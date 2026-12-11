@@ -31,11 +31,11 @@ class ProjectMCPTests(unittest.IsolatedAsyncioTestCase):
             async with stdio_client(server) as (read, write):
                 async with ClientSession(read, write) as session:
                     initialized = await session.initialize()
-                    self.assertEqual('ordax-runtime', initialized.serverInfo.name)
+                    self.assertEqual('Forge MCP', initialized.serverInfo.name)
                     tools = (await session.list_tools()).tools
                     names = [tool.name for tool in tools]
                     schemas = {tool.name: tool.inputSchema for tool in tools}
-                    self.assertIn('studio_status', names)
+                    self.assertIn('forge_status', names)
                     self.assertIn('workspace_discover', names)
                     self.assertIn('project_create', names)
                     self.assertIn('project_inventory', names)
@@ -91,9 +91,9 @@ class ProjectMCPTests(unittest.IsolatedAsyncioTestCase):
                     response = await session.call_tool('projects_list', {})
                     self.assertFalse(response.isError)
                     self.assertIn('test', response.content[0].text)
-                    studio = await session.call_tool('studio_status', {'project': 'test'})
-                    self.assertFalse(studio.isError)
-                    self.assertIn('ORDAX Studio', studio.content[0].text)
+                    forge = await session.call_tool('forge_status', {'project': 'test'})
+                    self.assertFalse(forge.isError)
+                    self.assertIn('Forge', forge.content[0].text)
                     inventory = await session.call_tool('project_inventory', {'project': 'test'})
                     self.assertFalse(inventory.isError)
                     self.assertIn('README.md', inventory.content[0].text)

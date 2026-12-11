@@ -50,7 +50,7 @@ checkpoints do Agent Orchestrator não promovem automaticamente sugestões
 para o estado do projeto. Não criar outro Task Store, scheduler, polling
 agressivo nem integração direta com SQLite do Forge.
 Para Forge, a SSOT de Tasks/claims/observações é o próprio Forge App/SQLite
-sob coordenação do Forge MCP; OrdaX MCP é ferramenta auxiliar de DEV.
+sob coordena��ǜo do Forge MCP; o Runtime deste reposit��rio fornece as capacidades locais.
 
 ## Banco da continuidade — migração sem perda
 

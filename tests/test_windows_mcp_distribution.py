@@ -12,7 +12,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BUILDER = ROOT / "scripts/windows/build-ordax-mcp.ps1"
 INNO = ROOT / "packaging/windows/ordax-mcp.iss"
-WORKFLOW = ROOT / ".github/workflows/windows-mcp-candidate.yml"
 INNO_COMPILER_LOCK = ROOT / "packaging/windows/inno-compiler.lock.json"
 
 
@@ -83,11 +82,13 @@ class WindowsMcpDistributionTests(unittest.TestCase):
             (bin_dir / "ordax-studio-mcp.exe").write_bytes(b"studio-mcp")
             (bin_dir / "ordax-studio.exe").write_bytes(b"studio")
             (bin_dir / "ordax-connector-mcp.exe").write_bytes(b"legacy-connector-mcp")
-            (bin_dir / "ordax-mcp.exe").write_bytes(b"product-mcp")
+            (bin_dir / "forge-mcp.exe").write_bytes(b"local-forge-mcp")
+            (bin_dir / "ordax-mcp.exe").write_bytes(b"legacy-remote-mcp")
             metadata = site / "ordax_runtime-0.4.8.dist-info"
             metadata.mkdir()
             (metadata / "entry_points.txt").write_text(
                 "[console_scripts]\n"
+                "forge-mcp = ordax_dev_agent.mcp_server:main\n"
                 "ordax-mcp = ordax_dev_agent.product_mcp_server:main\n"
                 "ordax-studio-mcp = ordax_studio.mcp_server:main\n"
                 "ordax-project-mcp = ordax_studio.mcp_server:main\n"
@@ -109,12 +110,13 @@ class WindowsMcpDistributionTests(unittest.TestCase):
             self.assertFalse((bin_dir / "ordax-studio-mcp.exe").exists())
             self.assertFalse((bin_dir / "ordax-studio.exe").exists())
             self.assertFalse((bin_dir / "ordax-connector-mcp.exe").exists())
-            self.assertTrue((bin_dir / "ordax-mcp.exe").exists())
+            self.assertFalse((bin_dir / "ordax-mcp.exe").exists())
+            self.assertTrue((bin_dir / "forge-mcp.exe").exists())
             parser = configparser.ConfigParser(interpolation=None)
             parser.read(metadata / "entry_points.txt", encoding="utf-8")
             self.assertEqual(
                 dict(parser.items("console_scripts")),
-                {"ordax-mcp": "ordax_dev_agent.product_mcp_server:main"},
+                {"forge-mcp": "ordax_dev_agent.mcp_server:main"},
             )
 
     def test_product_mcp_and_local_runtime_do_not_import_optional_studio_modules(self):
@@ -164,7 +166,7 @@ class WindowsMcpDistributionTests(unittest.TestCase):
             "import ordax_dev_agent.main\n"
             "loaded = [name for name in sys.modules if "
             "name == 'ordax_studio' or name.startswith('ordax_studio.')]\n"
-            "assert product_mcp.mcp.name == 'ordax-mcp', product_mcp.mcp.name\n"
+            "assert product_mcp.mcp.name == 'OrdaX MCP Remote (legacy)', product_mcp.mcp.name\n"
             "assert not loaded, loaded\n"
             "assert 'mcp_blender_unity.server' not in sys.modules\n"
         )
@@ -178,12 +180,6 @@ class WindowsMcpDistributionTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("Tool already exists:", result.stderr)
 
-    def test_mcp_pruner_changes_trigger_candidate_validation(self):
-        workflow = WORKFLOW.read_text(encoding="utf-8")
-        trigger = workflow.split("paths: &mcp_candidate_paths", 1)[1].split(
-            "  # Only package-relevant changes", 1
-        )[0]
-        self.assertIn('      - "scripts/windows/prune-mcp-standalone-package.py"', trigger)
 
     def test_clean_windows_install_has_manual_reactivation_shortcuts_without_second_agent(self):
         installer = INNO.read_text(encoding="utf-8")
@@ -1149,131 +1145,10 @@ Check 'exited_child'
         self.assertNotIn("product_access_token", run_section)
         self.assertNotIn("owner_grants_cli", run_section)
 
-    def test_candidate_is_proven_from_exact_main_without_rerunning_unrelated_changes(self):
-        workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("paths: &mcp_candidate_paths", workflow)
-        self.assertIn("  push:\n    branches:\n      - main\n    paths: *mcp_candidate_paths", workflow)
-        self.assertEqual(workflow.count("paths: &mcp_candidate_paths"), 1)
-        self.assertEqual(workflow.count("paths: *mcp_candidate_paths"), 1)
-        self.assertIn("  workflow_dispatch:", workflow)
-        self.assertIn("group: ordax-mcp-candidate-${{ github.ref }}", workflow)
-        self.assertIn("cancel-in-progress: false", workflow)
-        self.assertIn("permissions:\n  contents: read", workflow)
-        # The MCP builder installs the entire package with pip, so the
-        # GitHub trigger must track ALL package roots from the packaging
-        # authority, not an incomplete list of selected Python entrypoints.
-        package_config = tomllib.loads(
-            (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-        )
-        packages = package_config["tool"]["setuptools"]["packages"]["find"]["include"]
-        self.assertTrue(packages and all(p.endswith("*") for p in packages))
-        expected_roots = {f'      - "{p}/**"' for p in packages}
-        trigger_block = workflow.split(
-            "paths: &mcp_candidate_paths", 1
-        )[1].split("  # Only package-relevant changes", 1)[0]
-        watched_roots = {
-            line for line in trigger_block.splitlines()
-            if line.strip().startswith("- ") and line.strip().endswith('/**"')
-        }
-        self.assertEqual(watched_roots, expected_roots)
-        for changed_input in (
-            "ordax_dev_agent/remote_protocol.py",
-            "ordax_dev_agent/product_device_control_plane.py",
-            "ordax_dev_agent/terminal_outbox.py",
-            "ordax_dev_agent/models.py",
-        ):
-            root = changed_input.split("/", 1)[0]
-            self.assertIn(f'      - "{root}*/**"', trigger_block)
-        self.assertIn(
-            '      - "scripts/windows/resolve-control-plane-provenance.py"',
-            trigger_block,
-        )
-        self.assertNotIn('      - "docs/**"', trigger_block)
-        self.assertNotIn('      - "tests/test_product_ingress_failover.py"', trigger_block)
-        self.assertIn("runtime_source_commit -cne $env:GITHUB_SHA", workflow)
-        self.assertIn("signed_public_release -ne $false", workflow)
-        self.assertIn("retention-days: 3", workflow)
-        self.assertNotIn("gh release create", workflow)
 
-    def test_owner_dev_attestation_is_bound_to_main_and_smoke_tested_artifacts(self):
-        workflow = WORKFLOW.read_text(encoding="utf-8")
-        job = workflow.split("  attest-mcp-owner-dev:", 1)[1]
-        self.assertIn("if: github.event_name == 'push' && github.ref == 'refs/heads/main'", job)
-        self.assertIn("      - mcp-windows-contract", job)
-        self.assertIn("      - mcp-windows-installer", job)
-        self.assertIn("id-token: write", job)
-        self.assertIn("attestations: write", job)
-        self.assertIn("ordax-mcp-dev-portable-", job)
-        self.assertIn("ordax-mcp-windows-candidate-", job)
-        self.assertIn("actions/attest-build-provenance@", job)
-        self.assertIn("gh attestation verify", job)
-        self.assertIn("--source-digest $env:GITHUB_SHA", job)
-        self.assertIn("--signer-workflow ordaxsystems/ordax-runtime/.github/workflows/windows-mcp-candidate.yml", job)
-        self.assertNotIn("gh release create", job)
-        self.assertNotIn("Start-Process", job)
 
-    def test_one_portable_dev_candidate_reuses_exact_runtime_stage(self):
-        workflow = WORKFLOW.read_text(encoding="utf-8")
-        builder = BUILDER.read_text(encoding="utf-8")
-        lifecycle = (ROOT / "scripts/windows/ordax-mcp-lifecycle.ps1").read_text(encoding="utf-8")
-        self.assertIn("OrdaX-MCP-Dev-{0}.zip", builder)
-        self.assertIn("[IO.Compression.ZipFile]::CreateFromDirectory(", builder)
-        self.assertIn("ORDAX_MCP_DEV_ARCHIVE_SHA256", builder)
-        self.assertIn("Verify portable DEV archive uses the exact Runtime stage", workflow)
-        self.assertIn("ordax-mcp-dev-portable-", workflow)
-        self.assertIn("ORDAX_MCP_PORTABLE_DEV_ARCHIVE=PASS", workflow)
-        self.assertIn("Assert-DevArchive -ArchivePath", lifecycle)
-        self.assertIn("ordax.mcp-dev-upgrade/2", lifecycle)
-        self.assertIn("Invoke-RegisterAndLaunch -Root $installRoot", lifecycle)
-        self.assertNotIn("Start-Process -FilePath $installer", lifecycle)
 
-    def test_inno_compiler_version_and_authority_are_locked_once(self):
-        lock = json.loads(INNO_COMPILER_LOCK.read_text(encoding="utf-8"))
-        self.assertEqual(lock["schema"], "ordax.windows-inno-compiler-source/1")
-        self.assertEqual(lock["version"], "6.7.4")
-        self.assertEqual(lock["release_authority"], "jrsoftware/issrc")
-        self.assertEqual(lock["publisher"], "Pyrsys B.V.")
-        self.assertEqual(
-            lock["url"],
-            "https://github.com/jrsoftware/issrc/releases/download/"
-            "is-6_7_4/innosetup-6.7.4.exe",
-        )
-        self.assertEqual(
-            lock["sha256"],
-            "a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c",
-        )
-        workflow = WORKFLOW.read_text(encoding="utf-8")
-        builder = BUILDER.read_text(encoding="utf-8")
-        self.assertIn('"packaging/windows/inno-compiler.lock.json"', workflow)
-        self.assertIn("if ($sha -cne $lock.sha256)", workflow)
-        self.assertIn("$sig.Status -ne 'Valid'", workflow)
-        self.assertIn("$lock.publisher -cne 'Pyrsys B.V.'", workflow)
-        self.assertIn("ORDAX_INNO_COMPILER_PINNED_RELEASE", workflow)
-        self.assertIn("Pinned Inno Setup compiler executable is unexpectedly small", workflow)
-        self.assertIn("Explicit pinned Inno Setup compiler is missing", builder)
-        self.assertIn('[string]$InnoCompilerPath = ""', builder)
 
-    def test_candidate_build_proof_is_real_windows_and_never_public_release(self):
-        workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("  pull_request:", workflow)
-        self.assertIn("  workflow_dispatch:", workflow)
-        self.assertIn("windows-latest", workflow)
-        self.assertNotIn("choco install innosetup", workflow)
-        self.assertIn("SHA-256 pinned official Inno Setup 6 compiler", workflow)
-        self.assertIn("Official Inno Setup compiler Authenticode publisher invalid", workflow)
-        self.assertIn("Official Inno Setup compiler SHA-256 mismatch", workflow)
-        self.assertIn("-InnoCompilerPath", workflow)
-        self.assertIn("build-ordax-mcp.ps1", workflow)
-        self.assertIn("OrdaX-MCP-Setup-", workflow)
-        self.assertIn("ordax-platform", workflow)
-        self.assertIn("ref: ${{ steps.lock.outputs.commit }}", workflow)
-        self.assertIn("validation-candidate", workflow)
-        self.assertIn("runtime\\python.exe", workflow)
-        self.assertIn("unins000.exe", workflow)
-        self.assertIn("assert-runtime-package-capabilities.ps1", workflow)
-        self.assertNotIn("release create", workflow)
-        self.assertNotIn("windows-production-release", workflow)
-        self.assertNotIn("ORDAX_STUDIO_APP_SOURCE", workflow)
 
 
 if __name__ == "__main__":

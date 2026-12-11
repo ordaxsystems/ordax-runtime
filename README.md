@@ -1,4 +1,6 @@
-# ORDAX Runtime
+# Forge MCP / ORDAX Runtime
+
+**Forge MCP** is the single product identity and the official local stdio MCP entrypoint. It starts with `forge-mcp`, requires no login or remote token, and uses this repository's Runtime internally. See [the canonical Forge MCP contract](docs/FORGE-MCP.md) and the [identity cutover record](docs/IDENTITY-CUTOVER-2026-12-11.md). The historical authenticated OrdaX MCP distribution is retired; Runtime modules and recovery artifacts bearing the OrdaX name are not a second product.
 
 ## Governança documental multi-repositório
 
@@ -157,15 +159,13 @@ with a verified canonical UUID/credential, bounded receipts and a total deadline
 It rejects inherited account authentication. The normal legacy heartbeat is not
 rewired automatically; production cutover remains a separate coordinated gate.
 
-The independent **Windows OrdaX MCP** installer now registers one per-user
-Scheduled Task to recover the same singleton launcher without a new logon.
-Verified upgrades use a staged, journaled installer handoff outside the
-Runtime's own process job. Direct self-update from within the Runtime is
-rejected before quiesce. Read the [canonical Windows distribution and
-lifecycle contract](docs/ORDAX-MCP-WINDOWS-DISTRIBUTION.md)
-for owners, physical recovery receipts, security limits and the distinction
-between local heartbeat, public-session authorization and actual MCP dispatch.
-This is a private validation candidate, not a signed public release.
+**Forge MCP is the only active MCP distribution identity.** Its Windows
+installer configures a local stdio executable launched by the MCP host; it
+does not register a Scheduled Task, start a detached MCP daemon, or configure
+a remote OAuth endpoint. The former OrdaX MCP Windows distribution is
+historical migration/recovery material, not a supported parallel installer.
+See [Forge MCP](docs/FORGE-MCP.md) and the
+[identity cutover record](docs/IDENTITY-CUTOVER-2026-12-11.md).
 
 Native OS composition can call `ordax_dev_agent.main.run(config,
 device_credential_provider=identity_store.read_enrolled_credential)` in the owning

@@ -1,3 +1,5 @@
+; RETIRED: historical OrdaX MCP installer; not a supported product or release target.
+; Do not compile. The canonical installer is packaging/windows/forge-mcp.iss.
 #ifndef StageDir
   #error Canonical Runtime stage is required
 #endif

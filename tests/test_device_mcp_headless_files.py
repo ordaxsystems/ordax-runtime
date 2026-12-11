@@ -1,4 +1,4 @@
-"""Real stdio smoke for the existing device-only MCP, without Studio."""
+"""Real stdio smoke for the single Forge MCP local entrypoint."""
 from __future__ import annotations
 
 import hashlib
@@ -28,11 +28,8 @@ class DeviceMcpEntrypointTests(unittest.TestCase):
     def test_entrypoints_never_import_or_launch_studio(self) -> None:
         metadata = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
         scripts = metadata["project"]["scripts"]
-        self.assertEqual(
-            "ordax_device_agent.mcp_server:main",
-            scripts["ordax-device-mcp"],
-        )
-        self.assertNotIn("ordax-connector-mcp", scripts)
+        self.assertEqual("ordax_dev_agent.mcp_server:main", scripts["forge-mcp"])
+        self.assertFalse(any(name.endswith("-mcp") for name in scripts if name != "forge-mcp"))
         source = (ROOT / "ordax_device_agent" / "mcp_server.py").read_text(encoding="utf-8")
         self.assertNotIn("ordax_studio", source)
         self.assertIn("from ordax_dev_agent.mcp_server import main, mcp, registry", source)
@@ -70,7 +67,7 @@ class DeviceMcpFileRoundTripTests(unittest.IsolatedAsyncioTestCase):
             async with stdio_client(server) as (read, write):
                 async with ClientSession(read, write) as session:
                     initialized = await session.initialize()
-                    self.assertEqual("ordax-runtime", initialized.serverInfo.name)
+                    self.assertEqual("Forge MCP", initialized.serverInfo.name)
 
                     advertised = {tool.name for tool in (await session.list_tools()).tools}
                     required = {

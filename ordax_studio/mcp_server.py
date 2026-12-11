@@ -1,7 +1,7 @@
-"""Canonical MCP entrypoint for ORDAX Studio.
+"""Legacy Studio compatibility tools for the single Forge MCP server.
 
-The Studio is owned by ``ordax-apps`` and hosted by the provider-neutral
-ORDAX Runtime. Blender is exposed only as a typed runtime capability.
+This module is not a separately published MCP identity or console entrypoint.
+It extends the shared local Forge MCP server only when explicitly imported.
 """
 from ordax_dev_agent.mcp_server import main, mcp, registry
 
