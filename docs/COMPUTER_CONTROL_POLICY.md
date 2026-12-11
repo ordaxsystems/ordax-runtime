@@ -93,7 +93,7 @@ O Runtime **já oferece** execução nativa de processos; não se deve criar out
 - O token interno de propriedade do supervisor permanece no estado local do Runtime; respostas de start/status/list não o expõem ao cliente MCP.
 - `computer.type`, `computer.click`, `computer.focus_window` e demais ações gráficas: interação legítima com aplicativos GUI, não um canal substituto para comando de terminal.
 
-**Escopo device versus projeto:** `computer.terminal_exec` e `computer.process_*` são device-wide: no OrdaX MCP, a conexão ativa da Conta OrdaX com esse dispositivo habilita essas capacidades sem perfil extra por ferramenta. `terminal.exec` e `process.*` continuam project-scoped e exigem vínculo canônico de repositório/Space/projeto e grant de projeto; conexão do dispositivo não transforma uma ação de projeto em ação global.
+**Escopo device versus projeto:** computer.terminal_exec e computer.process_* são device-wide: no Forge MCP, a conexão ativa da Conta OrdaX com esse dispositivo habilita essas capacidades sem perfil extra por ferramenta. terminal.exec e process.* continuam project-scoped e exigem vínculo canônico de repositório/Space/projeto e grant de projeto; conexão do dispositivo não transforma uma ação de projeto em ação global.
 
 **Contrato de execução:** argumentos estruturados são preferenciais para evitar problemas de quoting e de injeção por concatenar strings; `shell` só aceita booleano real. Ambiente, diretório, tempo máximo e saída possuem limites validados. Uma falha ao iniciar o executável retorna `terminal_launch_failed`, sem republicar argumentos ou valores do ambiente. Para trabalhos duradouros, usar o supervisor `process.*`, não um `terminal.exec` de duração indefinida.
 

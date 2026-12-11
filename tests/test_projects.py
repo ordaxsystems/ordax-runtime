@@ -68,6 +68,17 @@ class ProjectTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "project selection is required"):
             registry.select_available_project()
 
+    def test_new_install_uses_generic_workspace_and_no_legacy_hordax_path(self):
+        home = self.root / "home"
+        home.mkdir()
+        state = home / "state"
+        with patch("pathlib.Path.home", return_value=home), patch.dict(
+            os.environ, {"ORDAX_AGENT_STATE_DIR": str(state)}, clear=True
+        ):
+            loaded = AgentConfig.from_env()
+        self.assertIsNone(loaded.hordax_path)
+        self.assertEqual((home / "Documents" / "GitHub").resolve(), loaded.workspace_root)
+
     def test_invalid_settings_never_fall_back_to_another_project(self):
         self.config.state_dir.mkdir()
         (self.config.state_dir / 'agent-settings.json').write_text('{broken')
@@ -376,7 +387,6 @@ class ProjectTests(unittest.TestCase):
                     "name": "Cidade Morta",
                     "apps": ["blender"],
                     "git_init": False,
-                    "set_default": True,
                 },
             )
 
@@ -393,7 +403,7 @@ class ProjectTests(unittest.TestCase):
 
         settings = json.loads((state / "agent-settings.json").read_text(encoding="utf-8"))
         self.assertEqual(str(target.resolve()), settings["projects"]["cidade-morta"]["path"])
-        self.assertEqual("cidade-morta", settings["default_project"])
+        self.assertNotIn("default_project", settings)
         metadata = json.loads((target / ".ordax" / "project.json").read_text(encoding="utf-8"))
         self.assertEqual(
             {"schema_version": 1, "slug": "cidade-morta", "name": "Cidade Morta", "apps": ["blender"]},
@@ -427,17 +437,16 @@ class ProjectTests(unittest.TestCase):
             self.assertNotIn("broken-project", settings.get("projects", {}))
         self.assertNotIn("broken-project", registry.projects)
 
-    def test_workspace_bind_project_uses_legacy_hordax_parent_as_fallback_workspace(self):
+    def test_workspace_bind_project_uses_generic_configured_workspace_root(self):
         workspace = self.root / "github"
-        hordax = workspace / "HORDAX-game"
         target = workspace / "dioramas-biblicos" / "diorama_jesus_samaritana_10cm"
-        hordax.mkdir(parents=True)
         target.mkdir(parents=True)
         state = self.root / "state-bind"
         config = replace(
             self.config,
             state_dir=state,
-            hordax_path=hordax,
+            workspace_root=workspace,
+            hordax_path=None,
         )
         memory_db = state / "memory.db"
         with patch.dict(os.environ, {"ORDAX_MEMORY_DB": str(memory_db)}, clear=False):
@@ -479,11 +488,14 @@ class ProjectTests(unittest.TestCase):
 
     def test_workspace_bind_project_allows_repository_without_engine_adapter(self):
         workspace = self.root / "github"
-        hordax = workspace / "HORDAX-game"
         target = workspace / "web-app"
-        hordax.mkdir(parents=True)
         target.mkdir(parents=True)
-        config = replace(self.config, state_dir=self.root / "state-bind-web", hordax_path=hordax)
+        config = replace(
+            self.config,
+            state_dir=self.root / "state-bind-web",
+            workspace_root=workspace,
+            hordax_path=None,
+        )
         registry = ActionRegistry(config)
         result = registry.execute("workspace.bind_project", {
             "slug": "web-app", "relative_path": "web-app", "apps": [],
@@ -556,7 +568,8 @@ class ProjectTests(unittest.TestCase):
         (target / "scene.blend").touch()
         config = replace(
             self.config,
-            hordax_path=hordax,
+            workspace_root=workspace,
+            hordax_path=None,
         )
         registry = ActionRegistry(config)
 
@@ -584,7 +597,7 @@ class ProjectTests(unittest.TestCase):
         target = workspace / "node_modules" / "fake-samaritana"
         hordax.mkdir(parents=True)
         target.mkdir(parents=True)
-        config = replace(self.config, hordax_path=hordax)
+        config = replace(self.config, workspace_root=workspace, hordax_path=None)
         registry = ActionRegistry(config)
 
         result = registry.execute(

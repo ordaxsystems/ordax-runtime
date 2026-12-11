@@ -87,7 +87,7 @@ def project_create(
     slug: str,
     name: str = "",
     apps: list[str] | None = None,
-    set_default: bool = True,
+    set_default: bool = False,
     git_init: bool = True,
     readme: bool = True,
 ) -> dict:

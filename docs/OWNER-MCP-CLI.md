@@ -1,4 +1,4 @@
-# Administração Owner do OrdaX MCP — Runtime nativo
+# Administração Owner do Forge MCP — Runtime nativo
 
 A administração das permissões MCP deve funcionar com o **Runtime**, sem
 iniciar o aplicativo Studio, sem Node.js e sem manter uma autoridade paralela.
@@ -209,7 +209,7 @@ pacotes instalados anteriormente com o código fonte em teste.
 
 Este comando **não** autoriza automaticamente o dispositivo. Em ambiente
 novo, o navegador deve confirmar o OAuth do proprietário. A prova final
-precisa testar `computer_launch_app` via OrdaX MCP depois de um grant
+precisa testar `computer_launch_app` via Forge MCP depois de um grant
 real, e não executar o aplicativo por um segundo conector.
 
 

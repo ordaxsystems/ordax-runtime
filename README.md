@@ -1,6 +1,6 @@
 # Forge MCP / ORDAX Runtime
 
-**Forge MCP** is the single product identity and the official local stdio MCP entrypoint. It starts with `forge-mcp`, requires no login or remote token, and uses this repository's Runtime internally. See [the canonical Forge MCP contract](docs/FORGE-MCP.md) and the [identity cutover record](docs/IDENTITY-CUTOVER-2026-12-11.md). The historical authenticated OrdaX MCP distribution is retired; Runtime modules and recovery artifacts bearing the OrdaX name are not a second product.
+**Forge MCP** is the single user-facing MCP product identity across local and remote transports. This repository owns the Windows/device Runtime and the local forge-mcp stdio distribution (no OAuth or remote token in that local process). The authenticated remote transport remains at https://mcp.ordax.com.br/mcp, owned by ordaxsystems/ordax-platform, and uses OAuth 2.1; its existing Cloudflare Worker slug ordax-mcp is an infrastructure identifier, not a second product. Forge product tools/Core/Tasks/Pages are owned by ordaxsystems/forge. The former OrdaX-branded Windows installer is retired; that retirement does not retire the remote OAuth endpoint. See docs/FORGE-MCP.md, docs/ORDAX_STUDIO_MCP_ARCHITECTURE.md and docs/IDENTITY-CUTOVER-2026-12-11.md.
 
 ## Governança documental multi-repositório
 
@@ -18,7 +18,7 @@ Canonical Windows/external-host ORDAX Runtime, device agent and specialized host
 
 O Runtime participa de dois fluxos distintos e eles não devem ser confundidos:
 
-1. **ChatGPT direto do usuário** — a conversa acontece na conta ChatGPT do próprio usuário e o ChatGPT chama o MCP OrdaX para acessar o dispositivo autorizado. Não existe OrdaX Central de inferência no caminho da conversa. Windows entrega Studio + Runtime; no OrdaX OS o Runtime é nativo. O contrato lógico de ferramentas, grants e segurança deve ser o mesmo nos dois sistemas.
+1. **ChatGPT direto do usuário** — a conversa acontece na conta ChatGPT do próprio usuário e o ChatGPT chama o **Forge MCP** remoto, publicado pela Platform, para acessar o dispositivo autorizado. Não existe OrdaX Central de inferência no caminho da conversa. Windows entrega Studio + Runtime; no OrdaX OS o Runtime é nativo. O contrato lógico de ferramentas, grants e segurança deve ser o mesmo nos dois sistemas.
 2. **OrdaX Central** — apps/PCs enviam mensagens à Central, que multiplexa solicitações, chama o Model Router/provedor autorizado e devolve cada resposta à origem correta por `request_id`/sessão/dispositivo. Esse fluxo é separado do MCP direto.
 
 A referência arquitetural canônica fica em `ordaxsystems/ordax-platform/docs/ORDAX-AI-CONNECTION-MODES.md`. O endpoint MCP atual `https://mcp.ordax.com.br/mcp` é o caminho de validação do modo direto e não deve ser descrito como “Central chamando o GPT”. O control-plane pode autenticar, registrar dispositivos, resolver grants e auditar sem se tornar relay de inferência.

@@ -189,7 +189,7 @@ A fundacao agora trata a continuidade como contrato explicito de runtime. `sessi
 - publica as capabilities configuradas e os grupos de acoes disponiveis;
 - atualiza `BOOT_CONTEXT.md` para compatibilidade com o ORDAX Local AI existente.
 
-O MCP local expoe `session_resume` e `session_finish`. Quando nenhum projeto e informado, a retomada tenta primeiro o projeto ativo persistido, depois `default_project` e por fim o primeiro projeto registrado.
+O MCP local expõe session_resume e session_finish. A retomada usa o projeto explicitamente indicado pela solicitação; durante uma continuidade inequívoca, pode reutilizar o projeto ativo persistido. Um default_project só é válido quando escolhido explicitamente pelo usuário. Sem contexto inequívoco, o agente não escolhe o primeiro projeto: solicita a identificação do projeto.
 
 Essa camada nao depende da futura interface desktop: Blender, Unity, Git e workspace continuam capabilities do mesmo runtime e podem ser usados por qualquer cliente MCP autorizado.
 
@@ -238,7 +238,7 @@ Essas operacoes rodam fora da thread da interface para que inicializacao ou recu
 
 ## Retomada automatica
 
-Ao abrir a shell desktop, o Studio seleciona o projeto ativo persistido quando ele ainda esta registrado; caso contrario usa `default_project` ou o primeiro projeto local disponivel. Em seguida executa uma retomada silenciosa de sessao.
+Ao abrir a shell desktop, o Studio restaura um projeto ativo somente quando a sessão representa continuidade inequívoca. Um default_project explícito pode ser usado quando configurado pelo usuário. Sem um projeto resolvido, a interface permanece na seleção/descoberta; nunca escolhe o primeiro projeto local por ordem de catálogo.
 
 Isso faz com que fechar e reabrir o aplicativo nao zere o trabalho: a nova sessao reaproveita memorias, tarefas e ultimo checkpoint, captura o Git atual e encerra logicamente qualquer sessao global anterior ainda aberta.
 
@@ -248,7 +248,7 @@ O Studio expõe `agent.project_health` no ActionRegistry e `project_health` no M
 
 O diagnóstico agrega memória persistente, estado Git e adapters habilitados. Cada adapter informa estados como `ready`, `update_required`, `stale`, `offline` ou `disabled`; o projeto passa a `attention` quando uma integração habilitada requer intervenção.
 
-CLI, desktop e MCP usam a mesma regra `select_available_project`: projeto explícito válido, projeto ativo persistido, default disponível e, por fim, primeiro projeto registrado cuja pasta exista. Isso evita que uma pasta removida impeça a retomada de uma sessão futura.
+CLI, desktop e MCP usam a mesma regra select_available_project: projeto explícito válido; projeto ativo persistido apenas para continuidade inequívoca; default explicitamente escolhido pelo usuário. Não há fallback para o primeiro projeto registrado. Se nenhum desses contextos resolver um projeto, a operação exige seleção pela solicitação do usuário.
 
 ## Painel inicial
 
@@ -301,7 +301,7 @@ A unidade principal do ORDAX Studio é um repositório Git, não um arquivo nem 
 
 O Studio possui uma raiz local explícita de workspaces. Instalações novas podem defini-la por
 `ORDAX_WORKSPACE_ROOT` ou `workspace_root` em `agent-settings.json`; instalações antigas
-continuam compatíveis usando o diretório pai do HORDAX como fallback.
+Na ausência de configuração, a raiz genérica é Documents/GitHub; o diretório histórico HORDAX só é usado por ações de migração quando configurado explicitamente.
 
 A action tipada `workspace.project_create` cria projetos somente dentro dessa raiz. Ela:
 

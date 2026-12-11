@@ -1,4 +1,4 @@
-# OrdaX MCP — terminal vinculado ao dispositivo
+# Forge MCP — terminal vinculado ao dispositivo
 
 ## Escopo e SSOT
 
@@ -6,7 +6,7 @@ O comando `computer_terminal_exec` executa no dispositivo autorizado sem exigir
 Space, projeto GitHub ou slug local. É uma capacidade **distinta** da já
 existente `terminal_exec`, que continua restrita a projetos versionados.
 
-- `computer.terminal_exec`: escopo **device**; fica disponível ao OrdaX MCP quando o cliente OAuth consentido está conectado à Conta OrdaX e o dispositivo exato está ativo/online. Não exige perfil Owner, grant de terminal separado nem `full_access` local.
+fica disponível ao Forge MCP
 - `terminal.exec`: escopo **project**; mantém o vínculo obrigatório de projeto/repositório, Space e autorização de projeto.
 - A Platform (PostgreSQL + catálogo) autentica a Conta/cliente, verifica a propriedade e presença do dispositivo, resolve a capability e cria o receipt. O Runtime valida o contexto Product atestado, o `device_id` exato, o payload e os limites do processo.
 - Ambos reutilizam `DeveloperActions._run_terminal_payload` e o executor
@@ -36,7 +36,7 @@ O estado reside em `state_dir/device-processes/<device_id>`, **nunca** no
 diretório `processes/<project>`, e cada recibo mantém a identidade do
 dispositivo, verificada na leitura. Nenhum projeto GitHub é criado.
 
-- `computer.process_*` compartilha a autoridade device-wide da conexão ativa do OrdaX MCP; não exige perfil/process grant separado nem `full_access` local.
+do Forge MCP
 - O Control Plane atestado exige Conta/cliente consentidos, UUID do mesmo dispositivo, capability/receipt atual, `project=null` e operações limitadas antes da fila canônica.
 - O supervisor continua responsável pelo processo filho, token de propriedade,
   handshake, logs persistentes, stdin limitado, parada cooperativa e retomada
